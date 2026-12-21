@@ -22,7 +22,11 @@ export const refresh = async (req, res) =>
   sendTokens(res, 200, 'Session refreshed successfully.', await auth.refresh(req.cookies[COOKIE], meta(req)));
 
 export const logout = async (req, res) => {
-  await auth.logout(req.cookies[COOKIE]);
+  const [scheme, accessToken] = (req.get('authorization') ?? '').split(' ');
+  await auth.logout(req.cookies[COOKIE], {
+    accessToken: scheme === 'Bearer' ? accessToken : undefined,
+    ...meta(req),
+  });
   res.clearCookie(COOKIE, cookieOptions);
   return sendNoContent(res, 'Logged out successfully.');
 };
@@ -46,6 +50,30 @@ export const changePassword = async (req, res) =>
 
 export const updatePasswordWithCredentials = async (req, res) => {
   const data = await auth.updatePasswordWithCredentials(req.valid.body);
+  return sendSuccess(res, {
+    message: 'Password updated successfully. Please sign in with your new password.',
+    data,
+  });
+};
+
+export const sendPasswordOtp = async (req, res) => {
+  const data = await auth.sendPasswordOtp(req.valid.body);
+  return sendSuccess(res, {
+    message: 'If an active account exists for this email, a 6-digit verification OTP has been sent.',
+    data,
+  });
+};
+
+export const verifyPasswordOtp = async (req, res) => {
+  const data = await auth.verifyPasswordOtp(req.valid.body);
+  return sendSuccess(res, {
+    message: 'Email verified successfully. You can now set your new password.',
+    data,
+  });
+};
+
+export const resetPasswordWithOtp = async (req, res) => {
+  const data = await auth.resetPasswordWithOtp(req.valid.body);
   return sendSuccess(res, {
     message: 'Password updated successfully. Please sign in with your new password.',
     data,

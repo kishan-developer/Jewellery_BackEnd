@@ -4,6 +4,7 @@ import { paginate } from '../../utils/schema.js';
 import { withTransaction } from '../../utils/transaction.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { Product } from '../products/product.model.js';
+import { StoreSetting } from '../settings/setting.model.js';
 import { ADMIN_GOLD_CARATS, METALS } from './metalRate.constants.js';
 import { MetalRate } from './metalRate.model.js';
 
@@ -26,10 +27,11 @@ export async function currentRates() {
 export async function currentCaratRates() {
   return remember('metal-rates:carats', CACHE_TTL_MS, async () => {
     const now = new Date();
-    const [baseGold, ...caratDocs] = await Promise.all([
+    const [baseGold, otherSetting, ...caratDocs] = await Promise.all([
       MetalRate.findOne({ metal: 'gold', carat: null, effectiveFrom: { $lte: now } })
         .sort({ effectiveFrom: -1, createdAt: -1 })
         .lean(),
+      StoreSetting.findOne({ key: 'other_metal_rates' }).lean(),
       ...ADMIN_GOLD_CARATS.map((carat) =>
         MetalRate.findOne({ metal: 'gold', carat, effectiveFrom: { $lte: now } })
           .sort({ effectiveFrom: -1, createdAt: -1 })
@@ -54,11 +56,14 @@ export async function currentCaratRates() {
       baseGold?.effectiveFrom ??
       null;
 
+    const otherMetals = Array.isArray(otherSetting?.value) ? otherSetting.value : [];
+
     return {
       gold24kPer10g: Math.round(rate24PerGram * 10),
       gold18kPer10g: Math.round(rate18PerGram * 10),
       gold14kPer10g: Math.round(rate14PerGram * 10),
       perGram: { 24: rate24PerGram, 18: rate18PerGram, 14: rate14PerGram },
+      otherMetals,
       effectiveFrom: latestTimestamp,
     };
   });
@@ -85,13 +90,23 @@ export async function setRate(data, actor) {
   return rate;
 }
 
-// Atomically updates 24K, 18K, and 14K gold rates (and base gold rate) so every dynamic product auto-reprices.
-export async function setCaratRates({ gold24kPer10g, gold18kPer10g, gold14kPer10g, effectiveFrom, note }, actor) {
+// Atomically updates 24K, 18K, and 14K gold rates (and optional diamond/silver/stone rates) so every dynamic product auto-reprices.
+export async function setCaratRates({ gold24kPer10g, gold18kPer10g, gold14kPer10g, otherMetals, effectiveFrom, note }, actor) {
   const before = await currentCaratRates();
   const timestamp = effectiveFrom ?? new Date();
   const r24 = round2(gold24kPer10g / 10);
   const r18 = round2(gold18kPer10g / 10);
   const r14 = round2(gold14kPer10g / 10);
+
+  const normalizedOthers = Array.isArray(otherMetals)
+    ? otherMetals.map((item, idx) => ({
+        id: item.id || `${item.category}-${idx + 1}`,
+        category: item.category,
+        name: item.name,
+        unit: item.unit ?? 'per_gram',
+        rate: Math.round(item.rate),
+      }))
+    : null;
 
   await withTransaction(async (session) => {
     const docs = [
@@ -100,6 +115,26 @@ export async function setCaratRates({ gold24kPer10g, gold18kPer10g, gold14kPer10
       { metal: 'gold', carat: 18, ratePerGram: r18, effectiveFrom: timestamp, note, setBy: actor._id },
       { metal: 'gold', carat: 14, ratePerGram: r14, effectiveFrom: timestamp, note, setBy: actor._id },
     ];
+    if (normalizedOthers) {
+      for (const item of normalizedOthers) {
+        docs.push({
+          metal: item.category,
+          carat: null,
+          label: item.name,
+          unit: item.unit,
+          displayRate: item.rate,
+          ratePerGram: item.unit === 'per_10g' ? round2(item.rate / 10) : item.rate,
+          effectiveFrom: timestamp,
+          note: note ?? `${item.name} rate update`,
+          setBy: actor._id,
+        });
+      }
+      await StoreSetting.findOneAndUpdate(
+        { key: 'other_metal_rates' },
+        { $set: { key: 'other_metal_rates', value: normalizedOthers, updatedBy: actor._id } },
+        { upsert: true, session },
+      );
+    }
     await MetalRate.insertMany(docs, { session });
   });
 
@@ -116,8 +151,15 @@ export async function setCaratRates({ gold24kPer10g, gold18kPer10g, gold14kPer10
       gold24kPer10g: before.gold24kPer10g,
       gold18kPer10g: before.gold18kPer10g,
       gold14kPer10g: before.gold14kPer10g,
+      otherMetals: before.otherMetals,
     },
-    after: { gold24kPer10g, gold18kPer10g, gold14kPer10g, affectedProducts },
+    after: {
+      gold24kPer10g,
+      gold18kPer10g,
+      gold14kPer10g,
+      ...(normalizedOthers ? { otherMetals: normalizedOthers } : {}),
+      affectedProducts,
+    },
   });
 
   return {

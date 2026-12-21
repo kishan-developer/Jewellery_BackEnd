@@ -25,4 +25,11 @@ export const env = {
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 300),
   authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10),
   defaultGstRate: Number(process.env.DEFAULT_GST_RATE ?? 3),
+  smtpHost: process.env.SMTP_HOST ?? '',
+  smtpPort: Number(process.env.SMTP_PORT ?? 587),
+  smtpUser: process.env.SMTP_USER ?? '',
+  smtpPassword: process.env.SMTP_PASSWORD ?? '',
+  smtpFrom: process.env.SMTP_FROM ?? process.env.SMTP_USER ?? '',
+  smtpAppName: process.env.SMTP_APP_NAME ?? 'Dhammawat Jewellers',
+  otpTtlMinutes: Number(process.env.OTP_TTL_MINUTES ?? 10),
 };

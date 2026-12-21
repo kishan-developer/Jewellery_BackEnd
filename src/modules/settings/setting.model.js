@@ -17,6 +17,7 @@ const storeSettingSchema = new Schema(
     defaultGoldGstPercent: { type: Number, min: 0, max: 28, default: 3 },
     makingGstPercent: { type: Number, min: 0, max: 28, default: 5 },
     lowStockThreshold: { type: Number, min: 0, default: 3 },
+    homePage: { type: Schema.Types.Mixed, default: null },
   },
   schemaOptions,
 );

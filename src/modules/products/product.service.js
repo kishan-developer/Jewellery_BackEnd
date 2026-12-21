@@ -51,6 +51,15 @@ async function normalise(data, existing) {
     }
   }
   if (merged.netWeight > merged.grossWeight) throw new ApiError(422, 'netWeight cannot exceed grossWeight');
+  if (Array.isArray(data.metalComponents)) {
+    for (const comp of data.metalComponents) {
+      const cGross = Number(comp.grossWeight ?? 0);
+      const cNet = Number(comp.netWeight ?? 0);
+      if (cGross > 0 && cNet > cGross) {
+        throw new ApiError(422, `Component "${comp.name}": netWeight cannot exceed grossWeight`);
+      }
+    }
+  }
   if (merged.makingCharge.type === 'percentage' && merged.makingCharge.value > 100) {
     throw new ApiError(422, 'A percentage making charge cannot exceed 100');
   }
@@ -114,6 +123,7 @@ export const lookupProduct = async (code, user) =>
 export async function createProduct(data, actor) {
   const product = await Product.create({ ...(await normalise(data)), barcode: data.barcode ?? data.sku });
   invalidateCache('analytics:');
+  invalidateCache('categories:');
   await recordAudit({ actor, action: 'product.create', entity: 'product', entityId: product._id, after: product.toJSON() });
   return (await present([await product.populate(populate)], actor))[0];
 }
@@ -125,6 +135,7 @@ export async function updateProduct(id, data, actor) {
   product.set(changes);
   await product.save();
   invalidateCache('analytics:');
+  invalidateCache('categories:');
   await recordAudit({ actor, action: 'product.update', entity: 'product', entityId: product._id, before, after: changes });
   return (await present([await product.populate(populate)], actor))[0];
 }
@@ -136,5 +147,6 @@ export async function deleteProduct(id, actor) {
   const product = await Product.findOneAndUpdate({ _id: id, deletedAt: null }, { deletedAt: new Date(), isActive: false });
   if (!product) throw notFound('Product');
   invalidateCache('analytics:');
+  invalidateCache('categories:');
   await recordAudit({ actor, action: 'product.delete', entity: 'product', entityId: product._id });
 }

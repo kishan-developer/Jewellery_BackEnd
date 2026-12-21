@@ -21,7 +21,12 @@ export function requestTiming(req, res, next) {
 }
 
 // Sets Cache-Control headers on public read endpoints for fast CDN / browser caching.
+// Never mark authenticated responses as publicly cacheable.
 export const publicCache = (maxAgeSeconds = 30, swrSeconds = 60) => (req, res, next) => {
-  res.setHeader('Cache-Control', `public, max-age=${maxAgeSeconds}, stale-while-revalidate=${swrSeconds}`);
+  if (req.get('authorization')) {
+    res.setHeader('Cache-Control', 'private, no-store');
+  } else {
+    res.setHeader('Cache-Control', `public, max-age=${maxAgeSeconds}, stale-while-revalidate=${swrSeconds}`);
+  }
   next();
 };

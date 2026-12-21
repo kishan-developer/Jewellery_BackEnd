@@ -15,5 +15,6 @@ export const updateSettings = z
     defaultGoldGstPercent: z.number().min(0).max(28),
     makingGstPercent: z.number().min(0).max(28),
     lowStockThreshold: z.number().int().min(0).max(500),
+    homePage: z.record(z.string(), z.unknown()).nullable(),
   })
   .partial();

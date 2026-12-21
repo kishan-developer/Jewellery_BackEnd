@@ -22,3 +22,4 @@ const limiter = (limit, options = {}) =>
 export const apiLimiter = limiter(env.rateLimitMax);
 export const registerLimiter = limiter(env.authRateLimitMax);
 export const authLimiter = limiter(env.authRateLimitMax, { skipSuccessfulRequests: true });
+export const otpSendLimiter = limiter(Math.max(5, env.authRateLimitMax));

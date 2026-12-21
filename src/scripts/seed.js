@@ -20,7 +20,7 @@ await seedSystemRoles();
 const branch = await upsert(Branch, { code: 'LKO-HZ' }, { name: 'Hazratganj Flagship', address: 'Lucknow' });
 await upsert(Warehouse, { code: 'LKO-HZ-VAULT' }, { name: 'Hazratganj Main Vault', branch: branch._id, type: 'showroom' });
 
-for (const name of ['Rings', 'Necklaces', 'Earrings', 'Bracelets']) {
+for (const name of ['Rings', 'Necklaces', 'Earrings', 'Bracelets', 'Pendants', 'Bangles', 'Mangalsutra', 'Chains']) {
   await upsert(Category, { slug: name.toLowerCase() }, { name });
 }
 
