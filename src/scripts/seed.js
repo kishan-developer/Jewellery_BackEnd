@@ -1,22 +1,39 @@
-import 'dotenv/config';
-import { connectDatabase, disconnectDatabase } from '../config/database.js';
-import { Banner } from '../modules/banners/banner.model.js';
-import { Branch } from '../modules/branches/branch.model.js';
-import { Category } from '../modules/categories/category.model.js';
-import { Warehouse } from '../modules/inventory/warehouse.model.js';
-import { MetalRate } from '../modules/metalRates/metalRate.model.js';
-import { Role } from '../modules/roles/role.model.js';
-import { seedSystemRoles } from '../modules/roles/role.service.js';
-import { StoreSetting } from '../modules/settings/setting.model.js';
-import { User } from '../modules/users/user.model.js';
-import { hashPassword } from '../modules/users/user.service.js';
+import dotenv from 'dotenv';
 
-const upsert = (model, filter, data) =>
-  model.findOneAndUpdate(filter, { $setOnInsert: data }, { upsert: true, returnDocument: 'after' });
+dotenv.config({ path: new URL('../../.env', import.meta.url) });
 
 if (!process.env.MONGODB_URI) {
   throw new Error('Missing MONGODB_URI in .env file');
 }
+
+const [
+  { connectDatabase, disconnectDatabase },
+  { Banner },
+  { Branch },
+  { Category },
+  { Warehouse },
+  { MetalRate },
+  { Role },
+  { seedSystemRoles },
+  { StoreSetting },
+  { User },
+  { hashPassword },
+] = await Promise.all([
+  import('../config/database.js'),
+  import('../modules/banners/banner.model.js'),
+  import('../modules/branches/branch.model.js'),
+  import('../modules/categories/category.model.js'),
+  import('../modules/inventory/warehouse.model.js'),
+  import('../modules/metalRates/metalRate.model.js'),
+  import('../modules/roles/role.model.js'),
+  import('../modules/roles/role.service.js'),
+  import('../modules/settings/setting.model.js'),
+  import('../modules/users/user.model.js'),
+  import('../modules/users/user.service.js'),
+]);
+
+const upsert = (model, filter, data) =>
+  model.findOneAndUpdate(filter, { $setOnInsert: data }, { upsert: true, returnDocument: 'after' });
 
 await connectDatabase(process.env.MONGODB_URI);
 await seedSystemRoles();
