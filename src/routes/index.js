@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { analyticsRoutes } from '../modules/analytics/analytics.routes.js';
 import { auditRoutes } from '../modules/audit/audit.routes.js';
 import { authRoutes } from '../modules/auth/auth.routes.js';
@@ -19,7 +20,18 @@ import { uploadRoutes } from '../modules/uploads/upload.routes.js';
 import { userRoutes } from '../modules/users/user.routes.js';
 import { customRequestRoutes, exchangeRoutes, repairRoutes } from '../modules/workshop/workshop.routes.js';
 
+const apiStatus = () => ({
+  success: true,
+  status: 'ok',
+  message: 'Welcome to the Jwelley API v1',
+  db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+  uptimeSeconds: Math.round(process.uptime()),
+  timestamp: new Date().toISOString(),
+});
+
 export const apiRoutes = Router()
+  .get('/', (req, res) => res.json(apiStatus()))
+  .get('/health', (req, res) => res.json(apiStatus()))
   .use('/auth', authRoutes)
   .use('/users', userRoutes)
   .use('/roles', roleRoutes)
