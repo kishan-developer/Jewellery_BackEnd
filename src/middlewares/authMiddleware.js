@@ -1,5 +1,4 @@
 import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
 import { User } from '../modules/users/user.model.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -9,7 +8,7 @@ export async function authenticate(req, res, next) {
 
   let payload;
   try {
-    payload = jwt.verify(token, env.jwtAccessSecret, { algorithms: ['HS256'] });
+    payload = jwt.verify(token, process.env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] });
   } catch {
     throw new ApiError(401, 'Invalid or expired access token');
   }

@@ -1,5 +1,5 @@
+import 'dotenv/config';
 import { connectDatabase, disconnectDatabase } from '../config/database.js';
-import { env } from '../config/env.js';
 import { Banner } from '../modules/banners/banner.model.js';
 import { Branch } from '../modules/branches/branch.model.js';
 import { Category } from '../modules/categories/category.model.js';
@@ -14,7 +14,11 @@ import { hashPassword } from '../modules/users/user.service.js';
 const upsert = (model, filter, data) =>
   model.findOneAndUpdate(filter, { $setOnInsert: data }, { upsert: true, returnDocument: 'after' });
 
-await connectDatabase(env.mongodbUri);
+if (!process.env.MONGODB_URI) {
+  throw new Error('Missing MONGODB_URI in .env file');
+}
+
+await connectDatabase(process.env.MONGODB_URI);
 await seedSystemRoles();
 
 const branch = await upsert(Branch, { code: 'LKO-HZ' }, { name: 'Hazratganj Flagship', address: 'Lucknow' });

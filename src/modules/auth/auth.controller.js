@@ -1,14 +1,19 @@
-import { env } from '../../config/env.js';
 import { assertNonEmptyPayload, sendNoContent, sendSuccess } from '../../utils/apiResponse.js';
 import * as auth from './auth.service.js';
 
 const COOKIE = 'refreshToken';
-const cookieOptions = { httpOnly: true, secure: env.isProduction, sameSite: 'lax', path: '/api/v1/auth' };
+const getCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === 'production',
+  sameSite: 'lax',
+  path: '/api/v1/auth',
+});
 
 const meta = (req) => ({ userAgent: req.get('user-agent'), ip: req.ip });
 
 function sendTokens(res, status, message, { accessToken, refreshToken, user }) {
-  res.cookie(COOKIE, refreshToken, { ...cookieOptions, maxAge: env.refreshTokenTtlDays * 24 * 60 * 60 * 1000 });
+  const refreshTtlDays = Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30);
+  res.cookie(COOKIE, refreshToken, { ...getCookieOptions(), maxAge: refreshTtlDays * 24 * 60 * 60 * 1000 });
   return sendSuccess(res, { status, message, data: { accessToken, user } });
 }
 
@@ -27,7 +32,7 @@ export const logout = async (req, res) => {
     accessToken: scheme === 'Bearer' ? accessToken : undefined,
     ...meta(req),
   });
-  res.clearCookie(COOKIE, cookieOptions);
+  res.clearCookie(COOKIE, getCookieOptions());
   return sendNoContent(res, 'Logged out successfully.');
 };
 

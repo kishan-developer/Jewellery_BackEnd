@@ -1,7 +1,6 @@
 import bcrypt from 'bcrypt';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
 import {
   sendLoginEmail,
@@ -24,15 +23,16 @@ const revokeAll = (userId) => Session.updateMany({ user: userId, revokedAt: null
 
 async function issueTokens(user, meta) {
   const refreshToken = randomBytes(48).toString('base64url');
+  const refreshTtlDays = Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30);
   await Session.create({
     user: user._id,
     tokenHash: hashToken(refreshToken),
-    expiresAt: new Date(Date.now() + env.refreshTokenTtlDays * 24 * 60 * 60 * 1000),
+    expiresAt: new Date(Date.now() + refreshTtlDays * 24 * 60 * 60 * 1000),
     ...meta,
   });
-  const accessToken = jwt.sign({}, env.jwtAccessSecret, {
+  const accessToken = jwt.sign({}, process.env.JWT_ACCESS_SECRET, {
     subject: String(user._id),
-    expiresIn: env.accessTokenTtl,
+    expiresIn: process.env.ACCESS_TOKEN_TTL ?? '15m',
     algorithm: 'HS256',
   });
   return { accessToken, refreshToken, user };
@@ -85,7 +85,7 @@ export async function logout(refreshToken, { accessToken, ip, userAgent } = {}) 
 
   if (!targetUser && accessToken) {
     try {
-      const payload = jwt.verify(accessToken, env.jwtAccessSecret, { algorithms: ['HS256'] });
+      const payload = jwt.verify(accessToken, process.env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] });
       targetUser = await User.findById(payload.sub).select('name email').lean();
     } catch {
       // Ignore expired/invalid token on logout
@@ -134,12 +134,13 @@ export async function updatePasswordWithCredentials({ email, currentPassword, ne
 const OTP_COOLDOWN_MS = 45 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 const hashOtp = (email, otp) =>
-  createHmac('sha256', env.jwtAccessSecret).update(`${email.toLowerCase()}:${otp}`).digest('hex');
+  createHmac('sha256', process.env.JWT_ACCESS_SECRET).update(`${email.toLowerCase()}:${otp}`).digest('hex');
 
 export async function sendPasswordOtp({ email }) {
+  const otpTtlMinutes = Number(process.env.OTP_TTL_MINUTES ?? 10);
   const user = await User.findOne({ email, isActive: true, deletedAt: null });
   if (!user) {
-    return { sent: true, expiresInMinutes: env.otpTtlMinutes, cooldownSeconds: Math.round(OTP_COOLDOWN_MS / 1000) };
+    return { sent: true, expiresInMinutes: otpTtlMinutes, cooldownSeconds: Math.round(OTP_COOLDOWN_MS / 1000) };
   }
 
   const latest = await PasswordOtp.findOne({ user: user._id, usedAt: null }).sort({ createdAt: -1 });
@@ -152,7 +153,7 @@ export async function sendPasswordOtp({ email }) {
   }
 
   const otp = String(randomInt(100000, 1000000));
-  const expiresAt = new Date(Date.now() + env.otpTtlMinutes * 60 * 1000);
+  const expiresAt = new Date(Date.now() + otpTtlMinutes * 60 * 1000);
 
   await PasswordOtp.updateMany({ user: user._id, usedAt: null }, { usedAt: new Date() });
   const record = await PasswordOtp.create({
@@ -167,7 +168,7 @@ export async function sendPasswordOtp({ email }) {
       to: user.email,
       name: user.name,
       otp,
-      expiresMinutes: env.otpTtlMinutes,
+      expiresMinutes: otpTtlMinutes,
     });
   } catch (err) {
     record.usedAt = new Date();
@@ -178,7 +179,7 @@ export async function sendPasswordOtp({ email }) {
 
   return {
     sent: true,
-    expiresInMinutes: env.otpTtlMinutes,
+    expiresInMinutes: otpTtlMinutes,
     cooldownSeconds: Math.round(OTP_COOLDOWN_MS / 1000),
   };
 }

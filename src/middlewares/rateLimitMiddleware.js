@@ -1,5 +1,4 @@
 import { rateLimit } from 'express-rate-limit';
-import { env } from '../config/env.js';
 
 const limiter = (limit, options = {}) =>
   rateLimit({
@@ -19,7 +18,10 @@ const limiter = (limit, options = {}) =>
     ...options,
   });
 
-export const apiLimiter = limiter(env.rateLimitMax);
-export const registerLimiter = limiter(env.authRateLimitMax);
-export const authLimiter = limiter(env.authRateLimitMax, { skipSuccessfulRequests: true });
-export const otpSendLimiter = limiter(Math.max(5, env.authRateLimitMax));
+const rateLimitMax = Number(process.env.RATE_LIMIT_MAX ?? 300);
+const authRateLimitMax = Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10);
+
+export const apiLimiter = limiter(rateLimitMax);
+export const registerLimiter = limiter(authRateLimitMax);
+export const authLimiter = limiter(authRateLimitMax, { skipSuccessfulRequests: true });
+export const otpSendLimiter = limiter(Math.max(5, authRateLimitMax));

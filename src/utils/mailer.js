@@ -1,5 +1,4 @@
 import nodemailer from 'nodemailer';
-import { env } from '../config/env.js';
 import { ApiError } from './ApiError.js';
 import {
   loginAlertEmailTemplate,
@@ -20,23 +19,27 @@ export function setTestMailSink(fn) {
 
 function getTransporter() {
   if (cachedTransporter) return cachedTransporter;
-  if (!env.smtpHost || !env.smtpUser || !env.smtpPassword) {
+  const smtpHost = process.env.SMTP_HOST ?? '';
+  const smtpPort = Number(process.env.SMTP_PORT ?? 587);
+  const smtpUser = process.env.SMTP_USER ?? '';
+  const smtpPassword = process.env.SMTP_PASSWORD ?? '';
+  if (!smtpHost || !smtpUser || !smtpPassword) {
     throw new ApiError(503, 'Email service is not configured on the server.');
   }
   cachedTransporter = nodemailer.createTransport({
-    host: env.smtpHost,
-    port: env.smtpPort,
-    secure: env.smtpPort === 465,
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpPort === 465,
     auth: {
-      user: env.smtpUser,
-      pass: env.smtpPassword,
+      user: smtpUser,
+      pass: smtpPassword,
     },
   });
   return cachedTransporter;
 }
 
 async function sendMail({ to, subject, text, html, meta }) {
-  const brand = env.smtpAppName || 'Dhammawat Jewellers';
+  const brand = process.env.SMTP_APP_NAME || 'Dhammawat Jewellers';
 
   if (testSink) {
     await testSink({ to, subject, text, html, ...meta });
@@ -47,7 +50,7 @@ async function sendMail({ to, subject, text, html, meta }) {
   }
 
   const transporter = getTransporter();
-  const fromAddress = env.smtpFrom || env.smtpUser;
+  const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || '';
   try {
     return await transporter.sendMail({
       from: `"${brand}" <${fromAddress}>`,
@@ -64,7 +67,7 @@ async function sendMail({ to, subject, text, html, meta }) {
 }
 
 export async function sendPasswordOtpEmail({ to, name, otp, expiresMinutes }) {
-  const brand = env.smtpAppName || 'Dhammawat Jewellers';
+  const brand = process.env.SMTP_APP_NAME || 'Dhammawat Jewellers';
   const template = passwordOtpEmailTemplate({
     brand,
     name,
@@ -76,7 +79,7 @@ export async function sendPasswordOtpEmail({ to, name, otp, expiresMinutes }) {
 }
 
 export async function sendPasswordUpdatedEmail({ to, name }) {
-  const brand = env.smtpAppName || 'Dhammawat Jewellers';
+  const brand = process.env.SMTP_APP_NAME || 'Dhammawat Jewellers';
   const template = passwordUpdatedEmailTemplate({
     brand,
     name,
@@ -86,7 +89,7 @@ export async function sendPasswordUpdatedEmail({ to, name }) {
 }
 
 export async function sendLoginEmail({ to, name, ip, userAgent }) {
-  const brand = env.smtpAppName || 'Dhammawat Jewellers';
+  const brand = process.env.SMTP_APP_NAME || 'Dhammawat Jewellers';
   const template = loginAlertEmailTemplate({
     brand,
     name,
@@ -98,7 +101,7 @@ export async function sendLoginEmail({ to, name, ip, userAgent }) {
 }
 
 export async function sendLogoutEmail({ to, name, ip, userAgent }) {
-  const brand = env.smtpAppName || 'Dhammawat Jewellers';
+  const brand = process.env.SMTP_APP_NAME || 'Dhammawat Jewellers';
   const template = logoutAlertEmailTemplate({
     brand,
     name,

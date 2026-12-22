@@ -1,5 +1,4 @@
 import { Schema, model } from 'mongoose';
-import { env } from '../../config/env.js';
 import { schemaOptions } from '../../utils/schema.js';
 import { METALS } from '../metalRates/metalRate.constants.js';
 import {
@@ -91,7 +90,7 @@ const productSchema = new Schema(
     // Optional fixed pre-tax price; when unset the price follows the current metal / carat rate.
     sellingPrice: amount,
     compareAtPrice: amount,
-    gstRate: { type: Number, min: 0, max: 100, default: () => env.defaultGstRate },
+    gstRate: { type: Number, min: 0, max: 100, default: () => Number(process.env.DEFAULT_GST_RATE ?? 3) },
     reorderLevel: { type: Number, min: 0, default: 3 },
     trackingType: { type: String, enum: TRACKING_TYPES, default: 'piece' },
     images: [String],
