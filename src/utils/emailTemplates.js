@@ -227,3 +227,62 @@ export function logoutAlertEmailTemplate({ brand, name, email, ip, userAgent, at
 
   return { subject, text, html };
 }
+
+export function supportQueryEmailTemplate({ brand, ticket, store, at = new Date() }) {
+  const safeName = escapeHtml(ticket.customerName || 'Customer');
+  const safeEmail = escapeHtml(ticket.customerEmail || 'Not provided');
+  const safePhone = escapeHtml(ticket.customerPhone || 'Not provided');
+  const safeCategory = escapeHtml(ticket.category || 'General');
+  const safeSubject = escapeHtml(ticket.subject || 'Customer Enquiry');
+  const safeMessage = escapeHtml(ticket.message || 'No additional details provided.').replace(/\n/g, '<br />');
+  const safeCode = escapeHtml(ticket.ticketCode || 'TKT');
+  const formattedTime = escapeHtml(formatIstDateTime(at));
+
+  const subject = `[${ticket.ticketCode}] New Customer Query: ${ticket.subject}`;
+  const text = [
+    `New customer enquiry submitted on ${brand}`,
+    '',
+    `Ticket Code: ${ticket.ticketCode}`,
+    `Customer: ${ticket.customerName || 'Customer'}`,
+    `Phone / WhatsApp: ${ticket.customerPhone || 'Not provided'}`,
+    `Email: ${ticket.customerEmail || 'Not provided'}`,
+    `Category: ${ticket.category || 'General'}`,
+    `Subject: ${ticket.subject}`,
+    `Submitted At: ${formatIstDateTime(at)} IST`,
+    '',
+    'Message:',
+    ticket.message || 'No additional details provided.',
+    '',
+    store?.whatsapp ? `Quick WhatsApp Store Line: https://wa.me/${String(store.whatsapp).replace(/\D/g, '')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#2a2218;">
+      A customer has submitted a new concierge &amp; support query on <strong>${escapeHtml(brand)}</strong>.
+    </p>
+    <div style="margin:14px 0;padding:14px 16px;background-color:#faf6ee;border:1px solid #ece2d0;border-radius:10px;font-size:13px;line-height:1.7;color:#2a2218;">
+      <div><strong>Ticket Code:</strong> <span style="font-family:monospace;color:#7f5416;">${safeCode}</span></div>
+      <div><strong>Customer Name:</strong> ${safeName}</div>
+      <div><strong>Phone / WhatsApp:</strong> ${safePhone}</div>
+      <div><strong>Email:</strong> ${safeEmail}</div>
+      <div><strong>Category:</strong> ${safeCategory}</div>
+      <div><strong>Submitted At:</strong> ${formattedTime} IST</div>
+    </div>
+    <p style="margin:14px 0 6px;font-size:13px;font-weight:700;color:#100e0b;">Subject: ${safeSubject}</p>
+    <div style="margin:0 0 16px;padding:14px 16px;background-color:#ffffff;border:1px solid #ece2d0;border-radius:10px;font-size:13px;line-height:1.65;color:#2a2218;">
+      ${safeMessage}
+    </div>
+  `;
+
+  const html = renderEmailLayout({
+    brand,
+    eyebrow: 'Customer Concierge Alert',
+    heading: `New Customer Query (${safeCode})`,
+    bodyHtml,
+    footerNote: 'You can review, respond, and update the status of this query inside your Admin Dashboard under Support & Complaints.',
+  });
+
+  return { subject, text, html };
+}

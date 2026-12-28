@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate } from '../../middlewares/authMiddleware.js';
+import { authenticate, optionalAuth } from '../../middlewares/authMiddleware.js';
 import { validate } from '../../middlewares/validationMiddleware.js';
 import { idParams } from '../../utils/schema.js';
 import * as controller from './customer.controller.js';
@@ -29,7 +29,6 @@ export const goldSchemeRoutes = Router()
   );
 
 export const supportTicketRoutes = Router()
-  .use(authenticate)
-  .get('/', validate({ query: schemas.listTicketsQuery }), controller.listTickets)
-  .post('/', validate({ body: schemas.createTicketBody }), controller.createTicket)
-  .patch('/:id', validate({ params: idParams, body: schemas.updateTicketBody }), controller.updateTicket);
+  .get('/', authenticate, validate({ query: schemas.listTicketsQuery }), controller.listTickets)
+  .post('/', optionalAuth, validate({ body: schemas.createTicketBody }), controller.createTicket)
+  .patch('/:id', authenticate, validate({ params: idParams, body: schemas.updateTicketBody }), controller.updateTicket);

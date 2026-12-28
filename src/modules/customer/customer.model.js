@@ -67,13 +67,23 @@ const goldSchemeSchema = new mongoose.Schema(
 const supportTicketSchema = new mongoose.Schema(
   {
     ticketCode: { type: String, required: true, unique: true, trim: true },
-    user: { type: ObjectId, ref: 'User', required: true, index: true },
+    user: { type: ObjectId, ref: 'User', default: null, index: true },
     customerName: { type: String, trim: true, default: '' },
+    customerEmail: { type: String, trim: true, default: '' },
+    customerPhone: { type: String, trim: true, default: '' },
     subject: { type: String, required: true, trim: true },
     message: { type: String, trim: true, default: '' },
     category: { type: String, trim: true, default: 'General' },
     status: { type: String, enum: ['Open', 'In Progress', 'Resolved', 'Closed'], default: 'Open' },
     resolutionNote: { type: String, trim: true, default: '' },
+    adminEmailSent: { type: Boolean, default: false },
+    adminEmailError: { type: String, trim: true, default: '' },
+    whatsappDispatchStatus: {
+      type: String,
+      enum: ['link_ready', 'webhook_sent', 'webhook_failed'],
+      default: 'link_ready',
+    },
+    adminWhatsappUrl: { type: String, trim: true, default: '' },
   },
   schemaOptions,
 );

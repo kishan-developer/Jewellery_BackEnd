@@ -5,6 +5,7 @@ import {
   logoutAlertEmailTemplate,
   passwordOtpEmailTemplate,
   passwordUpdatedEmailTemplate,
+  supportQueryEmailTemplate,
 } from './emailTemplates.js';
 
 let cachedTransporter = null;
@@ -38,11 +39,11 @@ function getTransporter() {
   return cachedTransporter;
 }
 
-async function sendMail({ to, subject, text, html, meta }) {
+async function sendMail({ to, replyTo, subject, text, html, meta }) {
   const brand = process.env.SMTP_APP_NAME || 'Dhammawat Jewellers';
 
   if (testSink) {
-    await testSink({ to, subject, text, html, ...meta });
+    await testSink({ to, replyTo, subject, text, html, ...meta });
     return { accepted: [to], messageId: 'test-sink' };
   }
   if (process.env.NODE_ENV === 'test') {
@@ -54,7 +55,7 @@ async function sendMail({ to, subject, text, html, meta }) {
   try {
     return await transporter.sendMail({
       from: `"${brand}" <${fromAddress}>`,
-      replyTo: fromAddress,
+      replyTo: replyTo || fromAddress,
       to,
       subject,
       text,
@@ -110,4 +111,19 @@ export async function sendLogoutEmail({ to, name, ip, userAgent }) {
     userAgent,
   });
   return sendMail({ to, ...template, meta: { type: 'logout' } });
+}
+
+export async function sendSupportQueryEmail({ to, replyTo, ticket, store }) {
+  const brand = store?.brandName || process.env.SMTP_APP_NAME || 'Dhammawat Jewellers';
+  const template = supportQueryEmailTemplate({
+    brand,
+    ticket,
+    store,
+  });
+  return sendMail({
+    to,
+    replyTo,
+    ...template,
+    meta: { type: 'support-query', ticketCode: ticket.ticketCode },
+  });
 }

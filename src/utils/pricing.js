@@ -92,7 +92,7 @@ export function calculatePrice(product, ratePerGram, caratRates = null) {
     const makingCharges = hasComponentMaking
       ? componentMakingCharges
       : computeMakingCharge(makingCharge, metalValue, netWeight);
-    const totalStoneCharges = round2(componentStoneCharges + stoneCharges);
+    const totalStoneCharges = componentStoneCharges > 0 ? componentStoneCharges : round2(stoneCharges);
     const extraCharges = computeAdditionalCharges(additionalCharges, metalValue);
     const taxableAmount = sellingPrice ?? Math.max(0, round2(metalValue + makingCharges + totalStoneCharges + extraCharges));
     const gst = round2((taxableAmount * gstRate) / 100);

@@ -36,7 +36,26 @@ export const bankAccountRoutes = Router()
 
 export const financeRoutes = Router()
   .use(authenticate, requirePermission('finance.read'))
-  .get('/transactions', controller.listTransactions)
+  .get('/transactions', validate({ query: schemas.listTransactionsQuery }), controller.listTransactions)
+  .post(
+    '/transactions',
+    requirePermission('finance.manage'),
+    validate({ body: schemas.createManualTransactionBody }),
+    controller.createManualTransaction,
+  )
+  .patch(
+    '/transactions/:id',
+    requirePermission('finance.manage'),
+    validate({ params: idParams, body: schemas.updateManualTransactionBody }),
+    controller.updateManualTransaction,
+  )
+  .patch(
+    '/transactions/:id/status',
+    requirePermission('finance.manage'),
+    validate({ params: idParams, body: schemas.updateManualTransactionStatusBody }),
+    controller.updateManualTransactionStatus,
+  )
+  .delete('/transactions/:id', requirePermission('finance.manage'), validate({ params: idParams }), controller.deleteManualTransaction)
   .get('/pnl', controller.getProfitAndLoss)
   .get('/outstanding', controller.getOutstandingPayments)
   .get('/gst-report', controller.getGstReport);

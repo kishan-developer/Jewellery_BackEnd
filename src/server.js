@@ -22,6 +22,29 @@ await seedSystemRoles();
 
 const server = app.listen(port, () => console.log(`API listening on http://localhost:${port}/api/v1`));
 
+let shuttingDown = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => server.close(() => disconnectDatabase().then(() => process.exit(0))));
+  process.on(signal, () => {
+    if (shuttingDown) {
+      server.closeAllConnections?.();
+      process.exit(0);
+    }
+    shuttingDown = true;
+
+    const forceTimer = setTimeout(() => {
+      server.closeAllConnections?.();
+      process.exit(0);
+    }, 1500);
+    forceTimer.unref();
+
+    server.closeIdleConnections?.();
+    server.close(() => {
+      disconnectDatabase()
+        .catch(() => {})
+        .finally(() => {
+          clearTimeout(forceTimer);
+          process.exit(0);
+        });
+    });
+  });
 }

@@ -40,9 +40,12 @@ export const listTicketsQuery = pageQuery.extend({
 });
 
 export const createTicketBody = z.object({
+  customerName: z.string().trim().min(2).max(120).optional(),
+  customerEmail: z.union([z.email(), z.literal('')]).optional(),
+  customerPhone: z.union([z.string().trim().min(6).max(24), z.literal('')]).optional(),
   subject: z.string().trim().min(3).max(200),
-  message: z.string().trim().max(1000).optional(),
-  category: z.string().trim().max(60).default('General'),
+  message: z.string().trim().max(2000).optional(),
+  category: z.string().trim().max(80).default('General'),
 });
 
 export const updateTicketBody = z.object({

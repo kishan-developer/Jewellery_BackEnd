@@ -3,7 +3,7 @@ import { schemaOptions } from '../../utils/schema.js';
 
 export const ORDER_STATUSES = ['Processing', 'Shipped', 'Delivered', 'Returned', 'Cancelled'];
 export const ORDER_CHANNELS = ['online'];
-export const PAYMENT_METHODS = ['UPI', 'Card', 'Cash', 'NetBanking'];
+export const PAYMENT_METHODS = ['Razorpay', 'UPI', 'Card', 'Cash', 'NetBanking'];
 
 const orderLineSchema = new Schema(
   {
@@ -34,6 +34,13 @@ const orderSchema = new Schema(
     status: { type: String, enum: ORDER_STATUSES, default: 'Processing' },
     paymentMethod: { type: String, enum: PAYMENT_METHODS, default: 'UPI' },
     paymentStatus: { type: String, enum: ['Paid', 'Pending', 'Refunded'], default: 'Paid' },
+    paymentGateway: {
+      provider: { type: String, trim: true },
+      razorpayOrderId: { type: String, trim: true },
+      razorpayPaymentId: { type: String, trim: true },
+      razorpaySignature: { type: String, trim: true },
+      verifiedAt: { type: Date },
+    },
     customer: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     customerName: { type: String, required: true, trim: true },
     customerEmail: { type: String, trim: true },

@@ -48,8 +48,29 @@ export const deleteBankAccount = async (req, res) => {
 };
 
 export const listTransactions = async (req, res) => {
-  const result = await service.listTransactions(req.user);
+  const result = await service.listTransactions(req.user, req.valid?.query ?? req.query);
   sendSuccess(res, { message: `Fetched ${result.items.length} ledger transaction(s).`, data: result });
+};
+
+export const createManualTransaction = async (req, res) => {
+  const row = await service.createManualTransaction(req.valid.body, req.user);
+  sendCreated(res, `Transaction ${row.id} recorded successfully.`, row);
+};
+
+export const updateManualTransaction = async (req, res) => {
+  assertNonEmptyPayload(req.valid.body, 'transaction');
+  const doc = await service.updateManualTransaction(req.valid.params.id, req.valid.body, req.user);
+  sendSuccess(res, { message: `Transaction ${doc.txnCode} updated successfully.`, data: doc });
+};
+
+export const updateManualTransactionStatus = async (req, res) => {
+  const doc = await service.updateManualTransactionStatus(req.valid.params.id, req.valid.body, req.user);
+  sendSuccess(res, { message: `Transaction ${doc.txnCode} marked as ${doc.status}.`, data: doc });
+};
+
+export const deleteManualTransaction = async (req, res) => {
+  await service.deleteManualTransaction(req.valid.params.id, req.user);
+  sendNoContent(res, 'Manual transaction deleted successfully.');
 };
 
 export const getProfitAndLoss = async (req, res) => {

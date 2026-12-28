@@ -47,3 +47,43 @@ export const createBankAccountBody = z.object({
 export const updateBankAccountBody = createBankAccountBody.partial().extend({
   isActive: z.boolean().optional(),
 });
+
+export const listTransactionsQuery = z.object({
+  paymentMethod: z.enum(['Razorpay', 'Cash', 'UPI', 'Card', 'Bank']).optional(),
+  direction: z.enum(['in', 'out']).optional(),
+  status: z.string().trim().max(40).optional(),
+  type: z.string().trim().max(40).optional(),
+  source: z.enum(['order', 'manual', 'cashbook', 'expense', 'purchase']).optional(),
+  q: z.string().trim().max(120).optional(),
+  dateFrom: z.string().trim().max(20).optional(),
+  dateTo: z.string().trim().max(20).optional(),
+});
+
+export const createManualTransactionBody = z.object({
+  date: z.string().trim().min(8).max(20).optional(),
+  party: z.string().trim().min(2).max(160),
+  paymentMethod: z.enum(['Razorpay', 'Cash', 'UPI', 'Card', 'Bank']).default('Cash'),
+  channel: z.string().trim().max(120).optional(),
+  type: z.enum(['Sale', 'Advance', 'Cash Receipt', 'Cash Outflow', 'Purchase', 'Expense', 'Refund']).default('Sale'),
+  direction: z.enum(['in', 'out']).default('in'),
+  amount: z.coerce.number().positive(),
+  status: z.enum(['Settled', 'Pending Balance', 'Pending', 'Refunded', 'Failed']).default('Settled'),
+  referenceId: z.string().trim().max(120).optional(),
+  receiptImage: z.string().trim().max(2048).optional(),
+  receiptImages: z.array(z.string().trim().max(2048)).max(12).optional(),
+  notes: z.string().trim().max(500).optional(),
+  branch: objectId.optional(),
+});
+
+export const updateManualTransactionStatusBody = z.object({
+  status: z.enum(['Settled', 'Pending Balance', 'Pending', 'Refunded', 'Failed']),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const updateManualTransactionBody = z.object({
+  status: z.enum(['Settled', 'Pending Balance', 'Pending', 'Refunded', 'Failed']).optional(),
+  notes: z.string().trim().max(500).optional(),
+  referenceId: z.string().trim().max(120).optional(),
+  receiptImage: z.string().trim().max(2048).optional(),
+  receiptImages: z.array(z.string().trim().max(2048)).max(12).optional(),
+});

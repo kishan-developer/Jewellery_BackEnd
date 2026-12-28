@@ -48,6 +48,41 @@ const bankAccountSchema = new mongoose.Schema(
   schemaOptions,
 );
 
+const manualTransactionSchema = new mongoose.Schema(
+  {
+    txnCode: { type: String, required: true, unique: true, trim: true },
+    date: { type: String, required: true, trim: true },
+    party: { type: String, required: true, trim: true },
+    paymentMethod: {
+      type: String,
+      enum: ['Razorpay', 'Cash', 'UPI', 'Card', 'Bank'],
+      default: 'Cash',
+    },
+    channel: { type: String, trim: true, default: '' },
+    type: {
+      type: String,
+      enum: ['Sale', 'Advance', 'Cash Receipt', 'Cash Outflow', 'Purchase', 'Expense', 'Refund'],
+      default: 'Sale',
+    },
+    direction: { type: String, enum: ['in', 'out'], required: true },
+    amount: { type: Number, required: true, min: 1 },
+    status: {
+      type: String,
+      enum: ['Settled', 'Pending Balance', 'Pending', 'Refunded', 'Failed'],
+      default: 'Settled',
+    },
+    referenceId: { type: String, trim: true, default: '' },
+    receiptImage: { type: String, trim: true, default: '' },
+    receiptImages: [{ type: String, trim: true }],
+    notes: { type: String, trim: true, default: '' },
+    branch: { type: ObjectId, ref: 'Branch', default: null },
+    recordedBy: { type: ObjectId, ref: 'User', required: true },
+  },
+  schemaOptions,
+);
+manualTransactionSchema.index({ paymentMethod: 1, date: -1, createdAt: -1 });
+
 export const Expense = mongoose.model('Expense', expenseSchema);
 export const CashBookEntry = mongoose.model('CashBookEntry', cashBookSchema);
 export const BankAccount = mongoose.model('BankAccount', bankAccountSchema);
+export const ManualTransaction = mongoose.model('ManualTransaction', manualTransactionSchema);

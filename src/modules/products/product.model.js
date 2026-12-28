@@ -26,6 +26,7 @@ const metalComponentSchema = new Schema(
     weightUnit: { type: String, enum: COMPONENT_WEIGHT_UNITS, default: 'g' },
     ratePerUnit: { ...amount, default: 0 },
     price: { ...amount, default: 0 },
+    originalPrice: amount,
     isManualPriceOverride: { type: Boolean, default: false },
     useLiveRate: { type: Boolean, default: false },
     makingChargeType: { type: String, enum: MAKING_CHARGE_TYPES, default: 'percentage' },

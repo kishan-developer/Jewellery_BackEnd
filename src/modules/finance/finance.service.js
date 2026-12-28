@@ -5,7 +5,7 @@ import { paginate } from '../../utils/schema.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { Order } from '../orders/order.model.js';
 import { PurchaseOrder, Supplier } from '../procurement/procurement.model.js';
-import { BankAccount, CashBookEntry, Expense } from './finance.model.js';
+import { BankAccount, CashBookEntry, Expense, ManualTransaction } from './finance.model.js';
 
 const suffix = () => crypto.randomBytes(2).toString('hex').toUpperCase();
 
@@ -103,59 +103,272 @@ export async function deleteBankAccount(id, actor) {
   await recordAudit({ actor, action: 'bank-account.delete', entity: 'bank-account', entityId: doc._id });
 }
 
+function inferPaymentMethod(channelOrMethod) {
+  const lower = String(channelOrMethod ?? '').toLowerCase();
+  if (lower.includes('razorpay')) return 'Razorpay';
+  if (lower.includes('cash')) return 'Cash';
+  if (lower.includes('upi')) return 'UPI';
+  if (lower.includes('card') || lower.includes('pos')) return 'Card';
+  return 'Bank';
+}
+
 // ── Unified Transactions, P&L, Outstanding & GST ────────────────────────────
-export async function listTransactions(actor) {
+export async function listTransactions(actor, query = {}) {
   const scope = branchFilter(actor);
-  const [orders, purchases, expenses, cashEntries] = await Promise.all([
-    Order.find({ ...scope, status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).limit(30).lean(),
-    PurchaseOrder.find({ status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).limit(20).lean(),
-    Expense.find({ ...scope, status: { $ne: 'Rejected' } }).sort({ createdAt: -1 }).limit(20).lean(),
-    CashBookEntry.find(scope).sort({ createdAt: -1 }).limit(20).lean(),
+  const [orders, purchases, expenses, cashEntries, manualTxns] = await Promise.all([
+    Order.find({ ...scope, status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).limit(50).lean(),
+    PurchaseOrder.find({ status: { $ne: 'Cancelled' } }).sort({ createdAt: -1 }).limit(30).lean(),
+    Expense.find({ ...scope, status: { $ne: 'Rejected' } }).sort({ createdAt: -1 }).limit(30).lean(),
+    CashBookEntry.find(scope).sort({ createdAt: -1 }).limit(30).lean(),
+    ManualTransaction.find(scope).sort({ date: -1, createdAt: -1 }).limit(50).lean(),
   ]);
 
-  const rows = [
-    ...orders.map((o) => ({
-      id: o.invoiceNumber || o.orderNumber,
-      date: new Date(o.createdAt).toISOString().slice(0, 10),
-      party: o.customerName,
-      channel: `${o.paymentMethod} · ${o.channel.toUpperCase()}`,
-      type: 'Sale',
-      amount: o.total,
-      status: o.paymentStatus === 'Paid' ? 'Settled' : 'Pending Balance',
-    })),
+  const allRows = [
+    ...orders.map((o) => {
+      const orderAmount = Number(o.grandTotal ?? o.total ?? 0);
+      const method = inferPaymentMethod(o.paymentMethod || o.paymentGateway?.provider);
+      const ref = o.paymentGateway?.razorpayPaymentId || o.paymentGateway?.razorpayOrderId || '';
+      return {
+        id: o.invoiceNumber || o.orderNumber || String(o._id),
+        recordId: String(o._id),
+        source: 'order',
+        date: new Date(o.createdAt).toISOString().slice(0, 10),
+        party: o.customerName,
+        paymentMethod: method,
+        channel: `${o.paymentMethod || method} · ${String(o.channel || 'online').toUpperCase()}`,
+        type: 'Sale',
+        amount: orderAmount,
+        status: o.paymentStatus === 'Paid' ? 'Settled' : o.paymentStatus === 'Refunded' ? 'Refunded' : 'Pending Balance',
+        referenceId: ref,
+        notes: o.note || '',
+        isManual: false,
+      };
+    }),
     ...purchases.map((p) => ({
       id: p.poNumber,
+      recordId: String(p._id),
+      source: 'purchase',
       date: new Date(p.createdAt).toISOString().slice(0, 10),
       party: p.supplierName,
+      paymentMethod: 'Bank',
       channel: 'Bullion / PO',
       type: 'Purchase',
-      amount: -p.amount,
+      amount: -Math.abs(Number(p.amount ?? 0)),
       status: p.status === 'Received' ? 'Settled' : p.status,
+      referenceId: p.poNumber || '',
+      notes: '',
+      isManual: false,
     })),
     ...expenses.map((e) => ({
       id: e.expenseCode,
+      recordId: String(e._id),
+      source: 'expense',
       date: new Date(e.createdAt).toISOString().slice(0, 10),
       party: e.party,
+      paymentMethod: inferPaymentMethod(e.channel),
       channel: e.channel,
       type: 'Expense',
-      amount: -e.amount,
+      amount: -Math.abs(Number(e.amount ?? 0)),
       status: e.status,
+      referenceId: e.expenseCode,
+      notes: e.notes || '',
+      isManual: false,
     })),
     ...cashEntries.map((c) => ({
       id: c.entryCode,
+      recordId: String(c._id),
+      source: 'cashbook',
       date: new Date(c.createdAt).toISOString().slice(0, 10),
       party: c.party,
+      paymentMethod: 'Cash',
       channel: 'Cash Drawer',
       type: c.direction === 'in' ? 'Cash Receipt' : 'Cash Outflow',
-      amount: c.direction === 'in' ? c.amount : -c.amount,
+      amount: c.direction === 'in' ? Number(c.amount ?? 0) : -Math.abs(Number(c.amount ?? 0)),
       status: 'Settled',
+      referenceId: c.entryCode,
+      notes: c.description || '',
+      isManual: false,
     })),
+    ...manualTxns.map((m) => {
+      const receiptImages =
+        Array.isArray(m.receiptImages) && m.receiptImages.length > 0
+          ? m.receiptImages
+          : m.receiptImage
+            ? [m.receiptImage]
+            : [];
+      return {
+        id: m.txnCode,
+        recordId: String(m._id),
+        source: 'manual',
+        date: m.date || new Date(m.createdAt).toISOString().slice(0, 10),
+        party: m.party,
+        paymentMethod: m.paymentMethod,
+        channel: m.channel || `${m.paymentMethod} · Manual`,
+        type: m.type,
+        amount: m.direction === 'in' ? Math.abs(Number(m.amount ?? 0)) : -Math.abs(Number(m.amount ?? 0)),
+        status: m.status,
+        referenceId: m.referenceId || m.txnCode,
+        receiptImage: m.receiptImage || receiptImages[0] || '',
+        receiptImages,
+        notes: m.notes || '',
+        isManual: true,
+      };
+    }),
   ].sort((a, b) => b.date.localeCompare(a.date));
+
+  const qLower = String(query.q ?? '').trim().toLowerCase();
+  const rows = allRows.filter((r) => {
+    if (query.paymentMethod && r.paymentMethod !== query.paymentMethod) return false;
+    if (query.direction === 'in' && r.amount < 0) return false;
+    if (query.direction === 'out' && r.amount >= 0) return false;
+    if (query.status && r.status !== query.status) return false;
+    if (query.type && r.type !== query.type) return false;
+    if (query.source && r.source !== query.source) return false;
+    if (query.dateFrom && r.date < query.dateFrom) return false;
+    if (query.dateTo && r.date > query.dateTo) return false;
+    if (qLower) {
+      const haystack = `${r.id} ${r.party} ${r.channel} ${r.referenceId} ${r.notes} ${r.type}`.toLowerCase();
+      if (!haystack.includes(qLower)) return false;
+    }
+    return true;
+  });
 
   const totalInflow = rows.filter((r) => r.amount > 0).reduce((s, r) => s + r.amount, 0);
   const totalOutflow = Math.abs(rows.filter((r) => r.amount < 0).reduce((s, r) => s + r.amount, 0));
+  const razorpayTotal = rows
+    .filter((r) => r.paymentMethod === 'Razorpay')
+    .reduce((s, r) => s + r.amount, 0);
+  const cashTotal = rows
+    .filter((r) => r.paymentMethod === 'Cash')
+    .reduce((s, r) => s + r.amount, 0);
 
-  return { items: rows, total: rows.length, summary: { totalInflow, totalOutflow, netCashflow: totalInflow - totalOutflow } };
+  return {
+    items: rows,
+    total: rows.length,
+    summary: { totalInflow, totalOutflow, netCashflow: totalInflow - totalOutflow, razorpayTotal, cashTotal },
+  };
+}
+
+function normalizeReceiptPayload(data) {
+  const next = { ...data };
+  if (Array.isArray(next.receiptImages)) {
+    const cleaned = [...new Set(next.receiptImages.map((s) => String(s).trim()).filter(Boolean))];
+    next.receiptImages = cleaned;
+    next.receiptImage = next.receiptImage?.trim() || cleaned[0] || '';
+  } else if (typeof next.receiptImage === 'string') {
+    const trimmed = next.receiptImage.trim();
+    next.receiptImage = trimmed;
+    next.receiptImages = trimmed ? [trimmed] : [];
+  }
+  return next;
+}
+
+export async function createManualTransaction(data, actor) {
+  const normalized = normalizeReceiptPayload(data);
+  const dateStr = normalized.date || new Date().toISOString().slice(0, 10);
+  const channelLabel = normalized.channel?.trim() || `${normalized.paymentMethod} · Manual`;
+  const doc = await ManualTransaction.create({
+    txnCode: `TXN-${Date.now().toString().slice(-4)}-${suffix()}`,
+    date: dateStr,
+    party: normalized.party,
+    paymentMethod: normalized.paymentMethod,
+    channel: channelLabel,
+    type: normalized.type,
+    direction: normalized.direction,
+    amount: normalized.amount,
+    status: normalized.status ?? 'Settled',
+    referenceId: normalized.referenceId ?? '',
+    receiptImage: normalized.receiptImage ?? '',
+    receiptImages: normalized.receiptImages ?? [],
+    notes: normalized.notes ?? '',
+    branch: normalized.branch ?? actor.branch ?? null,
+    recordedBy: actor._id,
+  });
+  await recordAudit({
+    actor,
+    action: 'transaction.create',
+    entity: 'manual-transaction',
+    entityId: doc._id,
+    after: doc.toJSON(),
+  });
+  return {
+    id: doc.txnCode,
+    recordId: String(doc._id),
+    source: 'manual',
+    date: doc.date,
+    party: doc.party,
+    paymentMethod: doc.paymentMethod,
+    channel: doc.channel,
+    type: doc.type,
+    amount: doc.direction === 'in' ? doc.amount : -doc.amount,
+    status: doc.status,
+    referenceId: doc.referenceId || doc.txnCode,
+    receiptImage: doc.receiptImage || '',
+    receiptImages: doc.receiptImages ?? [],
+    notes: doc.notes,
+    isManual: true,
+  };
+}
+
+export async function updateManualTransaction(id, data, actor) {
+  const doc = await ManualTransaction.findById(id);
+  if (!doc) throw notFound('Manual transaction');
+  const normalized = normalizeReceiptPayload(data);
+  const before = {
+    status: doc.status,
+    receiptImages: doc.receiptImages,
+    notes: doc.notes,
+  };
+  if (normalized.status !== undefined) doc.status = normalized.status;
+  if (normalized.notes !== undefined) doc.notes = normalized.notes;
+  if (normalized.referenceId !== undefined) doc.referenceId = normalized.referenceId;
+  if (normalized.receiptImage !== undefined) doc.receiptImage = normalized.receiptImage;
+  if (normalized.receiptImages !== undefined) doc.receiptImages = normalized.receiptImages;
+  await doc.save();
+  await recordAudit({
+    actor,
+    action: 'transaction.update',
+    entity: 'manual-transaction',
+    entityId: doc._id,
+    before,
+    after: {
+      status: doc.status,
+      receiptImages: doc.receiptImages,
+      notes: doc.notes,
+    },
+  });
+  return doc;
+}
+
+export async function updateManualTransactionStatus(id, { status, notes }, actor) {
+  const doc = await ManualTransaction.findById(id);
+  if (!doc) throw notFound('Manual transaction');
+  const before = { status: doc.status };
+  doc.status = status;
+  if (notes !== undefined) doc.notes = notes;
+  await doc.save();
+  await recordAudit({
+    actor,
+    action: 'transaction.status',
+    entity: 'manual-transaction',
+    entityId: doc._id,
+    before,
+    after: { status },
+  });
+  return doc;
+}
+
+export async function deleteManualTransaction(id, actor) {
+  const doc = await ManualTransaction.findById(id);
+  if (!doc) throw notFound('Manual transaction');
+  await ManualTransaction.deleteOne({ _id: id });
+  await recordAudit({
+    actor,
+    action: 'transaction.delete',
+    entity: 'manual-transaction',
+    entityId: doc._id,
+    before: doc.toJSON(),
+  });
 }
 
 export async function getProfitAndLoss(actor) {

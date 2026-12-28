@@ -2,10 +2,13 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { can } from '../../middlewares/permissionMiddleware.js';
 import { ApiError, notFound } from '../../utils/ApiError.js';
+import { sendSupportQueryEmail } from '../../utils/mailer.js';
 import { paginate } from '../../utils/schema.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { MetalRate } from '../metalRates/metalRate.model.js';
+import { createNotification } from '../notifications/notification.service.js';
 import { Product } from '../products/product.model.js';
+import { getSettings } from '../settings/setting.service.js';
 import { Address, GoldScheme, SupportTicket, Wishlist } from './customer.model.js';
 
 const suffix = () => crypto.randomBytes(2).toString('hex').toUpperCase();
@@ -173,23 +176,130 @@ export async function payGoldSchemeInstallment(id, body, user) {
 }
 
 // ── Support & Complaints Tickets ────────────────────────────────────────────
+function normalizeWhatsappDigits(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length === 10 ? `91${digits}` : digits;
+}
+
 export function listSupportTickets(user, { status, ...page }) {
   const isStaff = can(user, 'support.manage');
   const filter = {
     ...(isStaff ? {} : { user: user._id }),
     ...(status && { status }),
   };
-  return paginate(SupportTicket, filter, page, { lean: true });
+  return paginate(SupportTicket, filter, { sortBy: 'createdAt', sortOrder: 'desc', ...page }, { lean: true });
 }
 
 export async function createSupportTicket(data, user) {
+  const store = await getSettings().catch(() => null);
+  const customerName = data.customerName?.trim() || user?.name || user?.email || 'Website Visitor';
+  const customerEmail = (data.customerEmail ?? user?.email ?? '').trim();
+  const customerPhone = (data.customerPhone ?? user?.phone ?? '').trim();
+  const ticketCode = `TKT-${Date.now().toString().slice(-4)}-${suffix()}`;
+
+  const adminWaDigits = normalizeWhatsappDigits(store?.whatsapp || store?.phone || '919876543210');
+  const whatsappText = [
+    `Hello ${store?.brandName || 'Dhammawat Jewellers'},`,
+    `New Customer Query [${ticketCode}]`,
+    `Name: ${customerName}`,
+    customerPhone ? `Phone: ${customerPhone}` : null,
+    customerEmail ? `Email: ${customerEmail}` : null,
+    `Category: ${data.category || 'General'}`,
+    `Subject: ${data.subject}`,
+    data.message ? `Message: ${data.message}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const adminWhatsappUrl = adminWaDigits
+    ? `https://wa.me/${adminWaDigits}?text=${encodeURIComponent(whatsappText)}`
+    : '';
+
   const doc = await SupportTicket.create({
-    ticketCode: `TKT-${Date.now().toString().slice(-4)}-${suffix()}`,
-    user: user._id,
-    customerName: user.name || user.email || 'Customer',
-    ...data,
+    ticketCode,
+    user: user?._id ?? null,
+    customerName,
+    customerEmail,
+    customerPhone,
+    subject: data.subject,
+    message: data.message ?? '',
+    category: data.category || 'General',
+    adminWhatsappUrl,
+    whatsappDispatchStatus: 'link_ready',
   });
-  await recordAudit({ actor: user, action: 'support-ticket.create', entity: 'support-ticket', entityId: doc._id, after: doc.toJSON() });
+
+  // 1) Dashboard notification for Admin/Staff
+  await createNotification({
+    title: `Customer Query: ${doc.subject}`,
+    detail: `${ticketCode} · ${customerName}${customerPhone ? ` (${customerPhone})` : ''} · ${doc.category}`,
+    category: 'System',
+  }).catch((err) => {
+    console.error('[support] notification failed:', err?.message || err);
+  });
+
+  // 2) Immediate email notification to Admin email
+  const adminEmail = (process.env.ADMIN_ALERT_EMAIL || store?.email || process.env.SMTP_USER || '').trim();
+  if (adminEmail) {
+    try {
+      await sendSupportQueryEmail({
+        to: adminEmail,
+        replyTo: customerEmail || undefined,
+        ticket: doc.toJSON(),
+        store,
+      });
+      doc.adminEmailSent = true;
+      doc.adminEmailError = '';
+    } catch (err) {
+      doc.adminEmailSent = false;
+      doc.adminEmailError = err?.message || 'Email delivery failed';
+    }
+  } else {
+    doc.adminEmailSent = false;
+    doc.adminEmailError = 'Admin email is not configured';
+  }
+
+  // 3) Optional automated WhatsApp webhook dispatch if configured on the backend
+  const whatsappWebhookUrl = (process.env.WHATSAPP_WEBHOOK_URL || '').trim();
+  if (whatsappWebhookUrl && adminWaDigits) {
+    try {
+      const response = await fetch(whatsappWebhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(process.env.WHATSAPP_WEBHOOK_TOKEN
+            ? { Authorization: `Bearer ${process.env.WHATSAPP_WEBHOOK_TOKEN}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          to: adminWaDigits,
+          ticketCode,
+          customerName,
+          customerPhone,
+          customerEmail,
+          category: doc.category,
+          subject: doc.subject,
+          message: doc.message,
+          text: whatsappText,
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      doc.whatsappDispatchStatus = response.ok ? 'webhook_sent' : 'webhook_failed';
+    } catch {
+      doc.whatsappDispatchStatus = 'webhook_failed';
+    }
+  }
+
+  await doc.save();
+  if (user?._id) {
+    await recordAudit({
+      actor: user,
+      action: 'support-ticket.create',
+      entity: 'support-ticket',
+      entityId: doc._id,
+      after: doc.toJSON(),
+    });
+  }
   return doc;
 }
 

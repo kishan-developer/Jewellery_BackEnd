@@ -8,6 +8,10 @@ export const updateSettings = z
     phone: z.string().trim().min(6).max(24),
     whatsapp: z.string().trim().min(6).max(24),
     city: z.string().trim().min(2).max(80),
+    address: z.string().trim().max(300),
+    hours: z.string().trim().max(120),
+    gmbMapUrl: z.string().trim().max(500),
+    gmbEmbedUrl: z.string().trim().max(700),
     stateCode: z.string().trim().max(10),
     gstin: z.string().trim().max(30),
     bisRegistration: z.string().trim().max(40),
@@ -15,6 +19,8 @@ export const updateSettings = z
     defaultGoldGstPercent: z.number().min(0).max(28),
     makingGstPercent: z.number().min(0).max(28),
     lowStockThreshold: z.number().int().min(0).max(500),
+    razorpayKeyId: z.string().trim().max(120),
+    razorpayKeySecret: z.string().trim().max(160),
     homePage: z.record(z.string(), z.unknown()).nullable(),
   })
   .partial();

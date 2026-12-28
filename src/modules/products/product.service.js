@@ -60,6 +60,15 @@ async function normalise(data, existing) {
       }
     }
   }
+  if (Array.isArray(data.variants)) {
+    for (const v of data.variants) {
+      const vGross = Number(v.grossWeightGrams ?? 0);
+      const vNet = Number(v.netWeightGrams ?? 0);
+      if (vGross > 0 && vNet > vGross) {
+        throw new ApiError(422, `Variant "${v.title}": netWeightGrams cannot exceed grossWeightGrams`);
+      }
+    }
+  }
   if (merged.makingCharge.type === 'percentage' && merged.makingCharge.value > 100) {
     throw new ApiError(422, 'A percentage making charge cannot exceed 100');
   }

@@ -8,7 +8,14 @@ import {
   TRACKING_TYPES,
 } from './product.constants.js';
 
-const amount = z.number().min(0);
+const amount = z.number().finite('Amount must be finite').min(0).max(1_000_000_000);
+const weightFloat = z
+  .number()
+  .finite('Weight must be a valid finite number')
+  .min(0, 'Weight cannot be negative')
+  .max(10000, 'Weight cannot exceed 10,000')
+  .transform((val) => Math.round((val + Number.EPSILON) * 1000) / 1000);
+const positiveWeightFloat = weightFloat.refine((val) => val > 0, 'Weight must be greater than 0');
 const code = z.string().trim().min(2).max(40);
 const imageSrc = z
   .string()
@@ -26,11 +33,12 @@ const metalComponentSchema = z.object({
   purityPercentage: z.number().min(0).max(100).optional(),
   colour: z.string().trim().max(60).optional(),
   sizeOrLength: z.string().trim().max(80).optional(),
-  grossWeight: amount.optional(),
-  netWeight: amount.optional(),
+  grossWeight: weightFloat.optional(),
+  netWeight: weightFloat.optional(),
   weightUnit: z.enum(COMPONENT_WEIGHT_UNITS).optional(),
   ratePerUnit: amount.optional(),
   price: amount.optional(),
+  originalPrice: amount.optional(),
   isManualPriceOverride: z.boolean().optional(),
   useLiveRate: z.boolean().optional(),
   makingChargeType: z.enum(MAKING_CHARGE_TYPES).optional(),
@@ -48,7 +56,10 @@ const metalComponentSchema = z.object({
   certificateNo: z.string().trim().max(80).optional(),
   finish: z.string().trim().max(60).optional(),
   notes: z.string().trim().max(300).optional(),
-});
+}).refine(
+  (c) => (c.grossWeight ?? 0) <= 0 || (c.netWeight ?? 0) <= c.grossWeight,
+  'Component netWeight cannot exceed grossWeight',
+);
 
 const fields = {
   name: z.string().trim().min(2).max(120),
@@ -69,7 +80,7 @@ const fields = {
   collectionName: z.string().trim().max(80).optional(),
   occasion: z.string().trim().max(80).optional(),
   sizeOrLength: z.string().trim().max(80).optional(),
-  description: z.string().trim().max(2000).optional(),
+  description: z.string().trim().max(5000).optional(),
   details: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   metalType: z.enum(METALS),
@@ -79,9 +90,9 @@ const fields = {
   hallmarkStatus: z.string().trim().max(40).optional(),
   purity: z.string().trim().min(1).max(20),
   purityPercentage: z.number().gt(0).max(100).optional(),
-  grossWeight: z.number().positive(),
-  netWeight: z.number().positive(),
-  stoneWeight: amount.optional(),
+  grossWeight: positiveWeightFloat,
+  netWeight: positiveWeightFloat,
+  stoneWeight: weightFloat.optional(),
   makingCharge: z.object({ type: z.enum(MAKING_CHARGE_TYPES), value: amount }),
   stoneCharges: amount.optional(),
   additionalCharges: z
@@ -109,7 +120,7 @@ const fields = {
     .optional(),
   diamondDetails: z
     .object({
-      weightCarat: amount.optional(),
+      weightCarat: weightFloat.optional(),
       quality: z.string().trim().max(60).optional(),
       type: z.string().trim().max(60).optional(),
       colorStone: z.string().trim().max(80).optional(),
@@ -126,7 +137,7 @@ const fields = {
       stoneType: z.string().trim().max(60).optional(),
       stoneColour: z.string().trim().max(60).optional(),
       shape: z.string().trim().max(60).optional(),
-      weightCarat: amount.optional(),
+      weightCarat: weightFloat.optional(),
       quantity: z.number().int().min(0).optional(),
       rate: amount.optional(),
       totalPrice: amount.optional(),
@@ -163,8 +174,8 @@ const fields = {
         metalColour: z.string().trim().max(60).optional(),
         purityPercentage: z.number().gt(0).max(100).optional(),
         sizeOrLength: z.string().trim().max(80).optional(),
-        grossWeightGrams: amount.optional(),
-        netWeightGrams: amount.optional(),
+        grossWeightGrams: weightFloat.optional(),
+        netWeightGrams: weightFloat.optional(),
         sku: z.string().trim().max(60).optional(),
         huid: z.string().trim().max(32).optional(),
         image: z.string().trim().max(1000).optional(),

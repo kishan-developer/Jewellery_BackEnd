@@ -170,6 +170,7 @@ export async function createOrder(data, actor) {
       });
     }
 
+    const isRazorpayPending = data.paymentMethod === 'Razorpay' && !data.paymentStatus;
     const [created] = await Order.create(
       [
         {
@@ -177,8 +178,8 @@ export async function createOrder(data, actor) {
           channel: 'online',
           status: 'Processing',
           paymentMethod: data.paymentMethod ?? 'UPI',
-          paymentStatus: isOrderManager ? (data.paymentStatus ?? 'Paid') : 'Pending',
-          customer: isOrderManager ? null : actor._id,
+          paymentStatus: isRazorpayPending ? 'Pending' : isOrderManager ? (data.paymentStatus ?? 'Paid') : 'Pending',
+          customer: isOrderManager && (data.warehouse || data.branch) ? null : actor._id,
           customerName: data.customerName,
           customerEmail: data.customerEmail ?? actor.email,
           customerPhone: data.customerPhone ?? actor.phone,
