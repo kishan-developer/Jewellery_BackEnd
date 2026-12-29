@@ -38,19 +38,19 @@ const upsert = (model, filter, data) =>
 await connectDatabase(process.env.MONGODB_URI);
 await seedSystemRoles();
 
-const branch = await upsert(Branch, { code: 'LKO-HZ' }, { name: 'Hazratganj Flagship', address: 'Lucknow' });
-await upsert(Warehouse, { code: 'LKO-HZ-VAULT' }, { name: 'Hazratganj Main Vault', branch: branch._id, type: 'showroom' });
+const branch = await upsert(Branch, { code: 'HQ' }, { name: 'Main Showroom', address: '' });
+await upsert(Warehouse, { code: 'HQ-VAULT' }, { name: 'Main Vault', branch: branch._id, type: 'showroom' });
 
 for (const name of ['Rings', 'Necklaces', 'Earrings', 'Bracelets', 'Pendants', 'Bangles', 'Mangalsutra', 'Chains']) {
   await upsert(Category, { slug: name.toLowerCase() }, { name });
 }
 
-await upsert(StoreSetting, { key: 'store' }, { key: 'store', brandName: 'Dhammawat Jewellers', city: 'Lucknow' });
+await upsert(StoreSetting, { key: 'store' }, { key: 'store', brandName: 'Dhammawat Jewellers' });
 
 if (!(await MetalRate.exists({ metal: 'gold' }))) {
   const now = new Date();
   await MetalRate.insertMany([
-    { metal: 'gold', carat: null, ratePerGram: 12660, effectiveFrom: now, note: 'Initial Lucknow 24K base rate' },
+    { metal: 'gold', carat: null, ratePerGram: 12660, effectiveFrom: now, note: 'Initial 24K base rate' },
     { metal: 'gold', carat: 24, ratePerGram: 12660, effectiveFrom: now, note: 'Initial 24K rate' },
     { metal: 'gold', carat: 18, ratePerGram: 9495, effectiveFrom: now, note: 'Initial 18K rate' },
     { metal: 'gold', carat: 14, ratePerGram: 7385, effectiveFrom: now, note: 'Initial 14K rate' },

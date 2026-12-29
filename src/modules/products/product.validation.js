@@ -17,12 +17,12 @@ const weightFloat = z
   .transform((val) => Math.round((val + Number.EPSILON) * 1000) / 1000);
 const positiveWeightFloat = weightFloat.refine((val) => val > 0, 'Weight must be greater than 0');
 const code = z.string().trim().min(2).max(40);
-const imageSrc = z
+const mediaSrc = z
   .string()
   .trim()
   .min(1)
   .max(1000)
-  .refine((v) => v.startsWith('/') || /^https?:\/\//i.test(v), 'Image must be a valid URL or relative path');
+  .refine((v) => v.startsWith('/') || /^https?:\/\//i.test(v), 'Media must be a valid URL or relative path');
 
 const metalComponentSchema = z.object({
   id: z.string().trim().max(80).optional(),
@@ -109,7 +109,8 @@ const fields = {
   compareAtPrice: amount.nullable().optional(),
   gstRate: z.number().min(0).max(100).optional(),
   reorderLevel: z.number().int().min(0).optional(),
-  images: z.array(imageSrc).max(12).optional(),
+  images: z.array(mediaSrc).max(12).optional(),
+  videos: z.array(mediaSrc).max(6).optional(),
   bisHallmarked: z.boolean().optional(),
   certification: z
     .object({
@@ -194,8 +195,20 @@ const fields = {
   isActive: z.boolean().optional(),
 };
 
-export const createProduct = z.object({ ...fields, trackingType: z.enum(TRACKING_TYPES).optional() });
-export const updateProduct = z.object(fields).partial();
+export const createProduct = z.object({
+  ...fields,
+  trackingType: z.enum(TRACKING_TYPES).optional(),
+  stockQty: z.number().int().min(0).max(100000).optional(),
+  warehouseId: objectId.optional(),
+});
+export const updateProduct = z
+  .object({
+    ...fields,
+    trackingType: z.enum(TRACKING_TYPES).optional(),
+    stockQty: z.number().int().min(0).max(100000).optional(),
+    warehouseId: objectId.optional(),
+  })
+  .partial();
 
 export const bulkCreateProducts = z.object({
   items: z

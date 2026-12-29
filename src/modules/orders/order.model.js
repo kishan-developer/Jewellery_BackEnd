@@ -45,7 +45,7 @@ const orderSchema = new Schema(
     customerName: { type: String, required: true, trim: true },
     customerEmail: { type: String, trim: true },
     customerPhone: { type: String, trim: true },
-    customerCity: { type: String, trim: true, default: 'Lucknow' },
+    customerCity: { type: String, trim: true, default: '' },
     shippingAddress: { type: String, trim: true },
     branch: { type: Schema.Types.ObjectId, ref: 'Branch', default: null },
     warehouse: { type: Schema.Types.ObjectId, ref: 'Warehouse', default: null },

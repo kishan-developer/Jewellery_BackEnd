@@ -95,6 +95,7 @@ const productSchema = new Schema(
     reorderLevel: { type: Number, min: 0, default: 3 },
     trackingType: { type: String, enum: TRACKING_TYPES, default: 'piece' },
     images: [String],
+    videos: [String],
     bisHallmarked: { type: Boolean, default: true },
     certification: {
       agency: { type: String, trim: true },

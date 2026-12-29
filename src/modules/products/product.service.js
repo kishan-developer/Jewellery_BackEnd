@@ -1,12 +1,14 @@
-import { can } from '../../middlewares/permissionMiddleware.js';
+import { assertBranchAccess, branchFilter, can } from '../../middlewares/permissionMiddleware.js';
 import { ApiError, notFound } from '../../utils/ApiError.js';
 import { invalidateCache } from '../../utils/cache.js';
 import { calculatePrice } from '../../utils/pricing.js';
 import { escapeRegex, paginate } from '../../utils/schema.js';
 import { recordAudit } from '../audit/audit.service.js';
+import { Branch } from '../branches/branch.model.js';
 import { Category } from '../categories/category.model.js';
 import { Stock } from '../inventory/stock.model.js';
-import { stockIn } from '../inventory/inventory.service.js';
+import { Warehouse } from '../inventory/warehouse.model.js';
+import { adjustStock, stockIn } from '../inventory/inventory.service.js';
 import { currentCaratRates, currentRates } from '../metalRates/metalRate.service.js';
 import { PURITY_PERCENTAGES } from './product.constants.js';
 import { Product } from './product.model.js';
@@ -28,7 +30,32 @@ const sortMap = {
 };
 
 async function present(products, user) {
-  const [rates, caratRates] = await Promise.all([currentRates(), currentCaratRates()]);
+  if (!products.length) return [];
+  const productIds = products.map((p) => p._id).filter(Boolean);
+  const stockScope = user?.role ? branchFilter(user) : {};
+
+  const [rates, caratRates, stockRows] = await Promise.all([
+    currentRates(),
+    currentCaratRates(),
+    productIds.length > 0
+      ? Stock.find({ product: { $in: productIds }, ...stockScope })
+          .populate({
+            path: 'warehouse',
+            select: 'name code branch',
+            populate: { path: 'branch', select: 'name code' },
+          })
+          .lean()
+      : [],
+  ]);
+
+  const stocksByProduct = new Map();
+  for (const row of stockRows) {
+    const key = String(row.product);
+    const arr = stocksByProduct.get(key) ?? [];
+    arr.push(row);
+    stocksByProduct.set(key, arr);
+  }
+
   const showCost = can(user, 'products.cost.read');
   return products.map((product) => {
     const rate = rates.find((candidate) => candidate.metal === product.metalType);
@@ -36,11 +63,50 @@ async function present(products, user) {
     delete json.__v;
     if (!showCost) delete json.purchaseCost;
     const baseRate = rate?.ratePerGram ?? (product.metalType === 'gold' ? caratRates.perGram[24] : null);
+
+    const matchingStocks = stocksByProduct.get(String(json._id)) ?? [];
+    const variantStock = Array.isArray(json.variants)
+      ? json.variants.reduce((sum, v) => sum + (v.available !== false ? Math.max(0, Number(v.stockQty ?? 0)) : 0), 0)
+      : 0;
+    const stockQty =
+      matchingStocks.length > 0
+        ? matchingStocks.reduce((sum, s) => sum + Math.max(0, Number(s.quantity ?? 0)), 0)
+        : variantStock;
+    const primaryStock = matchingStocks.find((s) => Number(s.quantity ?? 0) > 0) ?? matchingStocks[0];
+    const whObj = primaryStock?.warehouse && typeof primaryStock.warehouse === 'object' ? primaryStock.warehouse : null;
+    const brObj = whObj?.branch && typeof whObj.branch === 'object' ? whObj.branch : null;
+
     return {
       ...json,
+      stockQty,
+      ...(whObj?._id ? { warehouseId: String(whObj._id), warehouseName: whObj.name } : {}),
+      ...(brObj?.name ? { branchName: brObj.name } : {}),
       price: baseRate ? calculatePrice(json, baseRate, product.metalType === 'gold' ? caratRates.perGram : null) : null,
     };
   });
+}
+
+async function resolveWarehouseForProductStock(requestedWarehouseId, actor) {
+  if (requestedWarehouseId) {
+    const wh = await Warehouse.findOne({ _id: requestedWarehouseId, isActive: true });
+    if (!wh) throw new ApiError(422, 'Unknown warehouse');
+    assertBranchAccess(actor, wh.branch);
+    return wh;
+  }
+
+  const scoped = await Warehouse.findOne({ isActive: true, ...branchFilter(actor) }).sort({ createdAt: 1 });
+  if (scoped) return scoped;
+
+  // Fallback for fresh/unseeded DB so Admin or unassigned-branch Manager stock never drops to 0
+  if (can(actor, 'branches.access-all') || !actor?.branch) {
+    let branch = await Branch.findOne({ isActive: true }).sort({ createdAt: 1 });
+    if (!branch) {
+      branch = await Branch.create({ name: 'Main Branch', code: 'MAIN', address: 'Primary Showroom' });
+    }
+    return Warehouse.create({ name: 'Main Vault', code: 'MAIN-VAULT', branch: branch._id, type: 'vault' });
+  }
+
+  return null;
 }
 
 async function normalise(data, existing) {
@@ -152,7 +218,35 @@ export const lookupProduct = async (code, user) =>
   )[0];
 
 export async function createProduct(data, actor) {
-  const product = await Product.create({ ...(await normalise(data)), barcode: data.barcode ?? data.sku });
+  const { stockQty, warehouseId, ...productFields } = data;
+  const qtyNum = stockQty != null ? Math.max(0, Math.round(Number(stockQty))) : undefined;
+  const resolvedTracking =
+    productFields.trackingType ??
+    (qtyNum != null ? (qtyNum === 1 && !(productFields.variants?.length) ? 'piece' : 'quantity') : undefined);
+
+  const product = await Product.create({
+    ...(await normalise({
+      ...productFields,
+      ...(resolvedTracking ? { trackingType: resolvedTracking } : {}),
+    })),
+    barcode: productFields.barcode ?? productFields.sku,
+  });
+
+  if (qtyNum != null && qtyNum > 0) {
+    const wh = await resolveWarehouseForProductStock(warehouseId, actor);
+    if (wh) {
+      await stockIn(
+        {
+          product: String(product._id),
+          warehouse: String(wh._id),
+          quantity: qtyNum,
+          reason: 'Initial vault stock on product creation',
+        },
+        actor,
+      );
+    }
+  }
+
   invalidateCache('analytics:');
   invalidateCache('categories:');
   await recordAudit({ actor, action: 'product.create', entity: 'product', entityId: product._id, after: product.toJSON() });
@@ -354,11 +448,45 @@ export async function bulkCreateProducts({ items, onDuplicateSku = 'skip', wareh
 }
 
 export async function updateProduct(id, data, actor) {
+  const { stockQty, warehouseId, ...productFields } = data;
   const product = await findProduct({ _id: id }, actor);
-  const changes = await normalise(data, product);
+  const qtyNum = stockQty != null ? Math.max(0, Math.round(Number(stockQty))) : undefined;
+  if (qtyNum != null && qtyNum > 1 && product.trackingType === 'piece' && !productFields.trackingType) {
+    productFields.trackingType = 'quantity';
+  }
+
+  const changes = await normalise(productFields, product);
   const before = Object.fromEntries(Object.keys(changes).map((key) => [key, product.get(key)]));
   product.set(changes);
   await product.save();
+
+  if (qtyNum != null) {
+    let wh = null;
+    if (warehouseId) {
+      wh = await resolveWarehouseForProductStock(warehouseId, actor);
+    } else {
+      const existingStock = await Stock.findOne({ product: product._id, ...branchFilter(actor) })
+        .sort({ quantity: -1 })
+        .populate('warehouse');
+      wh = existingStock?.warehouse ?? (await resolveWarehouseForProductStock(undefined, actor));
+    }
+    if (wh) {
+      const currentRow = await Stock.findOne({ product: product._id, warehouse: wh._id }).lean();
+      const currentQty = Number(currentRow?.quantity ?? 0);
+      if (qtyNum !== currentQty) {
+        await adjustStock(
+          {
+            product: String(product._id),
+            warehouse: String(wh._id),
+            quantity: qtyNum,
+            reason: 'Updated stock from Dashboard product editor',
+          },
+          actor,
+        );
+      }
+    }
+  }
+
   invalidateCache('analytics:');
   invalidateCache('categories:');
   await recordAudit({ actor, action: 'product.update', entity: 'product', entityId: product._id, before, after: changes });

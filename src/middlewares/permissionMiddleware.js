@@ -17,10 +17,11 @@ export const requirePermission = (...permissions) => (req, res, next) => {
   next();
 };
 
-export const branchFilter = (user) => (can(user, 'branches.access-all') ? {} : { branch: user.branch ?? null });
+export const branchFilter = (user) =>
+  can(user, 'branches.access-all') || !user?.branch ? {} : { branch: user.branch };
 
 export function assertBranchAccess(user, branchId) {
-  if (!can(user, 'branches.access-all') && String(user.branch) !== String(branchId)) {
+  if (!can(user, 'branches.access-all') && user?.branch && String(user.branch) !== String(branchId)) {
     throw new ApiError(403, 'You do not have access to this branch');
   }
 }

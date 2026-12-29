@@ -9,7 +9,8 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 export const UPLOADS_DIR = path.join(ROOT_DIR, 'uploads');
 
 const ALLOWED_FOLDERS = new Set(['banners', 'products', 'general']);
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB for images
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB for videos
 const CLOUDINARY_PREFIX = 'jewellery';
 
 function isCloudinaryEnabled() {
@@ -21,13 +22,13 @@ function isCloudinaryEnabled() {
   );
 }
 
-function uploadBufferToCloudinary(buffer, { folder, publicId }) {
+function uploadBufferToCloudinary(buffer, { folder, publicId, resourceType = 'image' }) {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
         folder,
         public_id: publicId,
-        resource_type: 'image',
+        resource_type: resourceType,
         overwrite: false,
       },
       (error, result) => {
@@ -39,26 +40,34 @@ function uploadBufferToCloudinary(buffer, { folder, publicId }) {
   });
 }
 
-function detectImageType(buffer) {
+function detectMediaType(buffer) {
   if (!buffer || buffer.length < 12) return null;
   // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return { ext: '.jpg', mimeType: 'image/jpeg' };
+    return { ext: '.jpg', mimeType: 'image/jpeg', mediaType: 'image' };
   }
   // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
-    return { ext: '.png', mimeType: 'image/png' };
+    return { ext: '.png', mimeType: 'image/png', mediaType: 'image' };
   }
   // WebP: RIFF....WEBP
   if (buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
-    return { ext: '.webp', mimeType: 'image/webp' };
+    return { ext: '.webp', mimeType: 'image/webp', mediaType: 'image' };
   }
-  // AVIF / HEIF: ....ftypavif or ....ftypavis
+  // WebM / Matroska: 1A 45 DF A3
+  if (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) {
+    return { ext: '.webm', mimeType: 'video/webm', mediaType: 'video' };
+  }
+  // ISO BMFF (AVIF/HEIF images or MP4/MOV videos): ....ftyp<brand>
   if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
     const brand = buffer.subarray(8, 12).toString('ascii');
     if (brand === 'avif' || brand === 'avis' || brand === 'mif1') {
-      return { ext: '.avif', mimeType: 'image/avif' };
+      return { ext: '.avif', mimeType: 'image/avif', mediaType: 'image' };
     }
+    if (brand === 'qt  ') {
+      return { ext: '.mov', mimeType: 'video/quicktime', mediaType: 'video' };
+    }
+    return { ext: '.mp4', mimeType: 'video/mp4', mediaType: 'video' };
   }
   return null;
 }
@@ -87,9 +96,9 @@ export function parseMultipartImage(req) {
 
     req.on('data', (chunk) => {
       totalBytes += chunk.length;
-      if (totalBytes > MAX_UPLOAD_BYTES + 65536) {
+      if (totalBytes > MAX_VIDEO_BYTES + 65536) {
         req.destroy();
-        reject(new ApiError(413, 'Uploaded file exceeds the 8 MB size limit.'));
+        reject(new ApiError(413, 'Uploaded file exceeds the 50 MB size limit.'));
         return;
       }
       chunks.push(chunk);
@@ -143,12 +152,23 @@ export function parseMultipartImage(req) {
 
 export async function saveUploadedImage({ buffer, folder = 'general', originalName = 'upload' }) {
   const safeFolder = sanitizeFolder(folder);
-  if (!buffer || buffer.length === 0) throw new ApiError(400, 'Uploaded image is empty.');
-  if (buffer.length > MAX_UPLOAD_BYTES) throw new ApiError(413, 'Uploaded file exceeds the 8 MB size limit.');
+  if (!buffer || buffer.length === 0) throw new ApiError(400, 'Uploaded file is empty.');
 
-  const detected = detectImageType(buffer);
+  const detected = detectMediaType(buffer);
   if (!detected) {
-    throw new ApiError(422, 'Unsupported image format. Please upload a valid JPEG, PNG, WebP, or AVIF image.');
+    throw new ApiError(
+      422,
+      'Unsupported file format. Upload a JPEG, PNG, WebP, or AVIF image, or an MP4, WebM, or MOV video.',
+    );
+  }
+  const maxAllowed = detected.mediaType === 'video' ? MAX_VIDEO_BYTES : MAX_UPLOAD_BYTES;
+  if (buffer.length > maxAllowed) {
+    throw new ApiError(
+      413,
+      detected.mediaType === 'video'
+        ? 'Uploaded video exceeds the 50 MB size limit.'
+        : 'Uploaded image exceeds the 8 MB size limit.',
+    );
   }
 
   const baseSlug = path
@@ -158,7 +178,7 @@ export async function saveUploadedImage({ buffer, folder = 'general', originalNa
     .replace(/^-|-$/g, '')
     .slice(0, 32);
 
-  const uniqueStem = `${baseSlug || 'img'}-${crypto.randomBytes(6).toString('hex')}`;
+  const uniqueStem = `${baseSlug || (detected.mediaType === 'video' ? 'vid' : 'img')}-${crypto.randomBytes(6).toString('hex')}`;
   const filename = `${uniqueStem}${detected.ext}`;
 
   if (isCloudinaryEnabled()) {
@@ -166,12 +186,14 @@ export async function saveUploadedImage({ buffer, folder = 'general', originalNa
       const result = await uploadBufferToCloudinary(buffer, {
         folder: `${CLOUDINARY_PREFIX}/${safeFolder}`,
         publicId: uniqueStem,
+        resourceType: detected.mediaType,
       });
       return {
         filename,
         publicId: result.public_id,
         folder: safeFolder,
         mimeType: detected.mimeType,
+        mediaType: detected.mediaType,
         size: result.bytes ?? buffer.length,
         width: result.width,
         height: result.height,
@@ -191,6 +213,7 @@ export async function saveUploadedImage({ buffer, folder = 'general', originalNa
     filename,
     folder: safeFolder,
     mimeType: detected.mimeType,
+    mediaType: detected.mediaType,
     size: buffer.length,
     storage: 'local',
     url: `/uploads/${safeFolder}/${filename}`,
@@ -235,11 +258,12 @@ export async function listUploadedImages(folder) {
     try {
       const entries = await fs.readdir(dirPath, { withFileTypes: true });
       for (const entry of entries) {
-        if (!entry.isFile() || !/\.(jpe?g|png|webp|avif)$/i.test(entry.name)) continue;
+        if (!entry.isFile() || !/\.(jpe?g|png|webp|avif|mp4|webm|mov)$/i.test(entry.name)) continue;
         const stat = await fs.stat(path.join(dirPath, entry.name));
         results.push({
           filename: entry.name,
           folder: dirName,
+          mediaType: /\.(mp4|webm|mov)$/i.test(entry.name) ? 'video' : 'image',
           size: stat.size,
           updatedAt: stat.mtime.toISOString(),
           storage: 'local',
@@ -265,7 +289,8 @@ export async function deleteUploadedImage(folder, filename) {
   if (isCloudinaryEnabled()) {
     const stem = safeName.replace(/\.[^.]+$/, '');
     const publicId = `${CLOUDINARY_PREFIX}/${safeFolder}/${stem}`;
-    const res = await cloudinary.uploader.destroy(publicId, { resource_type: 'image' });
+    const resourceType = /\.(mp4|webm|mov)$/i.test(safeName) ? 'video' : 'image';
+    const res = await cloudinary.uploader.destroy(publicId, { resource_type: resourceType });
     if (res?.result === 'ok') deletedRemote = true;
   }
 

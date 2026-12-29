@@ -86,6 +86,7 @@ export async function updateUser(id, { password, ...data }, actor) {
   if (password) user.passwordHash = await hashPassword(password);
   await user.save();
   invalidateCache('analytics:');
+  invalidateCache('settings:');
   if (password || data.isActive === false) await Session.updateMany({ user: id, revokedAt: null }, { revokedAt: new Date() });
   await recordAudit({
     actor,
@@ -104,6 +105,7 @@ export async function deleteUser(id, actor) {
   user.deletedAt = new Date();
   await user.save();
   invalidateCache('analytics:');
+  invalidateCache('settings:');
   await Session.updateMany({ user: id, revokedAt: null }, { revokedAt: new Date() });
   await recordAudit({ actor, action: 'user.delete', entity: 'user', entityId: user._id });
 }

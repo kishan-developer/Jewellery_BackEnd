@@ -5,6 +5,7 @@ import { withTransaction } from '../../utils/transaction.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { Product } from '../products/product.model.js';
 import { StoreSetting } from '../settings/setting.model.js';
+import { getSettings } from '../settings/setting.service.js';
 import { ADMIN_GOLD_CARATS, METALS } from './metalRate.constants.js';
 import { MetalRate } from './metalRate.model.js';
 
@@ -59,9 +60,10 @@ export async function currentCaratRates() {
 
     const otherMetals = Array.isArray(otherSetting?.value) ? otherSetting.value : [];
     const history = Array.isArray(historySetting?.value) ? historySetting.value : [];
+    const store = await getSettings().catch(() => null);
 
     return {
-      city: 'Lucknow',
+      city: store?.city || '',
       gold24kPer10g: Math.round(rate24PerGram * 10),
       gold18kPer10g: Math.round(rate18PerGram * 10),
       gold14kPer10g: Math.round(rate14PerGram * 10),

@@ -77,7 +77,7 @@ export async function createOrder(data, actor) {
   const mergedItems = mergeOrderItems(data.items);
   const [rates, caratRates, settings] = await Promise.all([currentRates(), currentCaratRates(), getSettings()]);
   const invoiceSuffix = `${Date.now().toString().slice(-6)}${crypto.randomInt(10, 99)}`;
-  const invoiceNumber = `${settings.invoicePrefix || 'DJ-LKO-'}${invoiceSuffix}`;
+  const invoiceNumber = `${settings.invoicePrefix || 'DJ-'}${invoiceSuffix}`;
 
   const order = await withTransaction(async (session) => {
     let warehouseDoc = null;
@@ -205,7 +205,7 @@ export async function createOrder(data, actor) {
           customerName: data.customerName,
           customerEmail: data.customerEmail ?? actor.email,
           customerPhone: data.customerPhone ?? actor.phone,
-          customerCity: data.customerCity ?? 'Lucknow',
+          customerCity: data.customerCity ?? '',
           shippingAddress: data.shippingAddress,
           branch: branchId,
           warehouse: warehouseDoc?._id ?? null,

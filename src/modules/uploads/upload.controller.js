@@ -19,9 +19,9 @@ export async function upload(req, res) {
   if (contentType.includes('multipart/form-data')) {
     payload = await service.parseMultipartImage(req);
   } else if (req.body && typeof req.body.dataUrl === 'string') {
-    const match = req.body.dataUrl.match(/^data:image\/[a-z0-9.+-]+;base64,(.+)$/i);
+    const match = req.body.dataUrl.match(/^data:(?:image|video)\/[a-z0-9.+-]+;base64,(.+)$/i);
     if (!match) {
-      throw new ApiError(422, 'Invalid base64 image dataUrl.');
+      throw new ApiError(422, 'Invalid base64 media dataUrl.');
     }
     payload = {
       buffer: Buffer.from(match[1], 'base64'),
@@ -29,7 +29,7 @@ export async function upload(req, res) {
       originalName: req.body.filename || 'upload',
     };
   } else {
-    throw new ApiError(400, 'Send an image via multipart/form-data ("file") or JSON { dataUrl, folder }.');
+    throw new ApiError(400, 'Send a media file via multipart/form-data ("file") or JSON { dataUrl, folder }.');
   }
 
   const saved = await service.saveUploadedImage(payload);
@@ -37,10 +37,10 @@ export async function upload(req, res) {
     actor: req.user,
     action: 'upload.create',
     entity: 'upload',
-    after: { url: saved.url, size: saved.size, folder: saved.folder },
+    after: { url: saved.url, size: saved.size, folder: saved.folder, mediaType: saved.mediaType },
   });
 
-  sendCreated(res, 'Image uploaded successfully.', saved);
+  sendCreated(res, saved.mediaType === 'video' ? 'Video uploaded successfully.' : 'Image uploaded successfully.', saved);
 }
 
 export async function remove(req, res) {

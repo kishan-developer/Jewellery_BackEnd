@@ -151,7 +151,7 @@ describe('carat-wise gold rates, auto-repricing, banners, orders & analytics', (
     });
     assert.equal(orderRes.status, 201);
     assert.equal(orderRes.body.grandTotal, 113300); // 2 * 56650
-    assert.ok(orderRes.body.invoiceNumber.startsWith('DJ-LKO-'));
+    assert.ok(orderRes.body.invoiceNumber.startsWith('DJ-'));
 
     // Stock was atomically decremented from 5 -> 3
     const stockRes = await manager.get(`/inventory/stock?product=${ring24k._id}`);
@@ -223,5 +223,39 @@ describe('carat-wise gold rates, auto-repricing, banners, orders & analytics', (
     assert.equal(invalidRate.body.success, false);
     assert.equal(invalidRate.body.error.code, 'VALIDATION_ERROR');
     assert.equal(invalidRate.body.error.details[0].field, 'gold24kPer10g');
+  });
+
+  test('store settings strip legacy Lucknow/Hazratganj defaults and fall back to admin email & phone', async () => {
+    await admin.patch(`/users/${admin.user._id}`, { phone: '+919911223344' });
+    const updated = await admin.patch('/settings', {
+      email: '',
+      phone: '',
+      whatsapp: '',
+      city: 'Lucknow',
+      address: 'Flagship Showroom, Mahatma Gandhi Marg, Hazratganj, Lucknow, Uttar Pradesh 226001',
+      gmbMapUrl: 'https://www.google.com/maps/search/?api=1&query=Hazratganj+Lucknow+Uttar+Pradesh+226001',
+      gmbEmbedUrl:
+        'https://maps.google.com/maps?q=Hazratganj%2C+Lucknow%2C+Uttar+Pradesh+226001&t=&z=15&ie=UTF8&iwloc=&output=embed',
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.data.city, '');
+    assert.equal(updated.body.data.address, '');
+    assert.equal(updated.body.data.gmbMapUrl, '');
+    assert.equal(updated.body.data.gmbEmbedUrl, '');
+    assert.equal(updated.body.data.email, admin.user.email);
+    assert.equal(updated.body.data.phone, '+919911223344');
+
+    const freshSettings = await customer.get('/settings');
+    assert.equal(freshSettings.status, 200);
+    assert.equal(freshSettings.body.email, admin.user.email);
+    assert.equal(freshSettings.body.phone, '+919911223344');
+
+    const customSettings = await admin.patch('/settings', {
+      city: 'Jaipur',
+      address: 'Johari Bazaar, Jaipur',
+    });
+    assert.equal(customSettings.status, 200);
+    assert.equal(customSettings.body.data.city, 'Jaipur');
+    assert.equal(customSettings.body.data.address, 'Johari Bazaar, Jaipur');
   });
 });

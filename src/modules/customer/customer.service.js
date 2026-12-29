@@ -198,7 +198,7 @@ export async function createSupportTicket(data, user) {
   const customerPhone = (data.customerPhone ?? user?.phone ?? '').trim();
   const ticketCode = `TKT-${Date.now().toString().slice(-4)}-${suffix()}`;
 
-  const adminWaDigits = normalizeWhatsappDigits(store?.whatsapp || store?.phone || '919876543210');
+  const adminWaDigits = normalizeWhatsappDigits(store?.whatsapp || store?.phone || '');
   const whatsappText = [
     `Hello ${store?.brandName || 'Dhammawat Jewellers'},`,
     `New Customer Query [${ticketCode}]`,
