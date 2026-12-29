@@ -12,10 +12,12 @@ import { bankAccountRoutes, cashBookRoutes, expenseRoutes, financeRoutes } from 
 import { inventoryRoutes, warehouseRoutes } from '../modules/inventory/inventory.routes.js';
 import { metalRateRoutes } from '../modules/metalRates/metalRate.routes.js';
 import { notificationRoutes } from '../modules/notifications/notification.routes.js';
+import { offerRoutes } from '../modules/offers/offer.routes.js';
 import { orderRoutes } from '../modules/orders/order.routes.js';
 import { paymentRoutes } from '../modules/payments/payment.routes.js';
 import { purchaseRoutes, supplierRoutes } from '../modules/procurement/procurement.routes.js';
 import { productRoutes } from '../modules/products/product.routes.js';
+import { reviewRoutes } from '../modules/reviews/review.routes.js';
 import { permissionRoutes, roleRoutes } from '../modules/roles/role.routes.js';
 import { settingRoutes } from '../modules/settings/setting.routes.js';
 import { uploadRoutes } from '../modules/uploads/upload.routes.js';
@@ -42,10 +44,12 @@ export const apiRoutes = Router()
   .use('/categories', categoryRoutes)
   .use('/collections', collectionRoutes)
   .use('/products', productRoutes)
+  .use('/reviews', reviewRoutes)
   .use('/metal-rates', metalRateRoutes)
   .use('/warehouses', warehouseRoutes)
   .use('/inventory', inventoryRoutes)
   .use('/banners', bannerRoutes)
+  .use('/offers', offerRoutes)
   .use('/uploads', uploadRoutes)
   .use('/orders', orderRoutes)
   .use('/payments', paymentRoutes)

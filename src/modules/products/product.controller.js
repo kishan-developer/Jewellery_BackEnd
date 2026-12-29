@@ -26,6 +26,20 @@ export const create = async (req, res) => {
   return sendCreated(res, 'Product created successfully.', data);
 };
 
+export const bulkCreate = async (req, res) => {
+  const data = await products.bulkCreateProducts(req.valid.body, req.user);
+  return sendSuccess(res, {
+    status: data.createdCount > 0 && data.updatedCount === 0 && data.failedCount === 0 && data.skippedCount === 0 ? 201 : 200,
+    message: `Bulk import finished: ${data.createdCount} created, ${data.updatedCount} updated, ${data.skippedCount} skipped, ${data.failedCount} failed.`,
+    data,
+  });
+};
+
+export const bulkLookup = async (req, res) => {
+  const data = await products.bulkLookupProducts(req.valid.body.codes, req.user);
+  return sendSuccess(res, { message: 'Bulk product lookup completed.', data });
+};
+
 export const update = async (req, res) => {
   assertNonEmptyPayload(req.valid.body, 'product');
   const data = await products.updateProduct(req.valid.params.id, req.valid.body, req.user);

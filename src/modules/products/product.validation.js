@@ -197,6 +197,23 @@ const fields = {
 export const createProduct = z.object({ ...fields, trackingType: z.enum(TRACKING_TYPES).optional() });
 export const updateProduct = z.object(fields).partial();
 
+export const bulkCreateProducts = z.object({
+  items: z
+    .array(
+      createProduct.extend({
+        stockQty: z.number().int().min(0).max(100000).optional(),
+      }),
+    )
+    .min(1, 'Provide at least 1 product to upload')
+    .max(200, 'Maximum 200 products can be uploaded per batch'),
+  onDuplicateSku: z.enum(['skip', 'update', 'error']).optional().default('skip'),
+  warehouseId: objectId.optional(),
+});
+
+export const bulkLookupSkus = z.object({
+  codes: z.array(code).min(1, 'Provide at least 1 SKU or code').max(300, 'Maximum 300 codes per lookup'),
+});
+
 export const listProducts = pageQuery.extend({
   category: objectId.optional(),
   metalType: z.enum(METALS).optional(),

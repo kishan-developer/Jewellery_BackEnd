@@ -15,8 +15,8 @@ export async function authenticate(req, res, next) {
 
   // Loaded with .lean() on every request for fast response while keeping revocation immediate.
   const user = await User.findOne({ _id: payload.sub, isActive: true, deletedAt: null })
-    .select('name email phone role branch isActive')
-    .populate({ path: 'role', select: 'name label permissions' })
+    .select('name email phone role branch sidebarPages isActive')
+    .populate({ path: 'role', select: 'name label permissions sidebarPages' })
     .lean();
   if (!user) throw new ApiError(401, 'Invalid or expired access token');
   req.user = user;

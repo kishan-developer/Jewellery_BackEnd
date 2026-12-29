@@ -8,16 +8,19 @@ export const profile = {
   phone: z.string().trim().regex(/^\+?[0-9]{7,15}$/, 'Invalid phone number').optional(),
 };
 
+const sidebarPages = z.array(z.string().trim().min(1).max(120)).nullable().optional();
+
 export const createUser = z.object({
   ...profile,
   email: z.email().trim().toLowerCase(),
   password,
   role: objectId,
   branch: objectId.optional(),
+  sidebarPages,
 });
 
 export const updateUser = z
-  .object({ ...profile, password, role: objectId, branch: objectId.nullable(), isActive: z.boolean() })
+  .object({ ...profile, password, role: objectId, branch: objectId.nullable(), sidebarPages: z.array(z.string().trim().min(1).max(120)).nullable(), isActive: z.boolean() })
   .partial();
 
 export const listUsers = pageQuery.extend({

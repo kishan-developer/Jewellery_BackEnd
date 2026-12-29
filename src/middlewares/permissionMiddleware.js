@@ -1,7 +1,14 @@
+import { derivePermissionsFromSidebarPages } from '../modules/roles/role.constants.js';
 import { ApiError } from '../utils/ApiError.js';
 
-export const can = (user, permission) =>
-  Boolean(user) && (user.role.permissions.includes('*') || user.role.permissions.includes(permission));
+export const can = (user, permission) => {
+  if (!user?.role) return false;
+  if (user.role.permissions?.includes('*')) return true;
+  if (Array.isArray(user.sidebarPages)) {
+    return derivePermissionsFromSidebarPages(user.sidebarPages).includes(permission);
+  }
+  return Boolean(user.role.permissions?.includes(permission));
+};
 
 export const requirePermission = (...permissions) => (req, res, next) => {
   if (!permissions.every((permission) => can(req.user, permission))) {

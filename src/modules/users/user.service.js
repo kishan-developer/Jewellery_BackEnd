@@ -5,12 +5,13 @@ import { escapeRegex, paginate } from '../../utils/schema.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { Session } from '../auth/session.model.js';
 import { Branch } from '../branches/branch.model.js';
+import { derivePermissionsFromSidebarPages, sanitizeSidebarPages } from '../roles/role.constants.js';
 import { Role } from '../roles/role.model.js';
 import { assertCanGrant } from '../roles/role.service.js';
 import { User } from './user.model.js';
 
 const populate = [
-  { path: 'role', select: 'name label' },
+  { path: 'role', select: 'name label permissions sidebarPages' },
   { path: 'branch', select: 'name code' },
 ];
 
@@ -48,10 +49,18 @@ export async function getUser(id) {
 
 export async function createUser({ password, ...data }, actor) {
   await assertAssignable(actor, data.role, data.branch);
+  const cleanPages = Array.isArray(data.sidebarPages) ? sanitizeSidebarPages(data.sidebarPages) : null;
+  if (cleanPages) {
+    assertCanGrant(actor, derivePermissionsFromSidebarPages(cleanPages));
+  }
   if (await User.exists({ email: data.email.toLowerCase(), deletedAt: null })) {
     throw new ApiError(409, 'An account with this email address already exists.');
   }
-  const user = await User.create({ ...data, passwordHash: await hashPassword(password) });
+  const user = await User.create({
+    ...data,
+    ...(cleanPages ? { sidebarPages: cleanPages } : {}),
+    passwordHash: await hashPassword(password),
+  });
   invalidateCache('analytics:');
   await recordAudit({ actor, action: 'user.create', entity: 'user', entityId: user._id, after: data });
   return user.populate(populate);
@@ -60,6 +69,10 @@ export async function createUser({ password, ...data }, actor) {
 export async function updateUser(id, { password, ...data }, actor) {
   const user = await findManageable(id, actor);
   if (data.role || data.branch) await assertAssignable(actor, data.role ?? user.role._id, data.branch);
+  if (Array.isArray(data.sidebarPages)) {
+    data.sidebarPages = sanitizeSidebarPages(data.sidebarPages);
+    assertCanGrant(actor, derivePermissionsFromSidebarPages(data.sidebarPages));
+  }
   if (data.isActive === false && String(user._id) === String(actor._id)) {
     throw new ApiError(409, 'You cannot deactivate your own account.');
   }

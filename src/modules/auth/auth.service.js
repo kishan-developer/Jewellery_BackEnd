@@ -104,8 +104,8 @@ export async function logout(refreshToken, { accessToken, ip, userAgent } = {}) 
 
 export async function updateProfile(user, data) {
   return User.findByIdAndUpdate(user._id, data, { returnDocument: 'after' })
-    .select('name email phone role branch isActive')
-    .populate({ path: 'role', select: 'name label permissions' })
+    .select('name email phone role branch sidebarPages isActive')
+    .populate({ path: 'role', select: 'name label permissions sidebarPages' })
     .lean();
 }
 

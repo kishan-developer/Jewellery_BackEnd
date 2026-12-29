@@ -6,6 +6,7 @@ import { escapeRegex, paginate } from '../../utils/schema.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { Category } from '../categories/category.model.js';
 import { Stock } from '../inventory/stock.model.js';
+import { stockIn } from '../inventory/inventory.service.js';
 import { currentCaratRates, currentRates } from '../metalRates/metalRate.service.js';
 import { PURITY_PERCENTAGES } from './product.constants.js';
 import { Product } from './product.model.js';
@@ -96,6 +97,12 @@ export async function listProducts(
   user,
 ) {
   const search = q && new RegExp(escapeRegex(q), 'i');
+  const matchingCategories = search
+    ? await Category.find({ isActive: true, $or: [{ name: search }, { slug: search }] })
+        .select('_id')
+        .lean()
+    : [];
+  const matchingCatIds = matchingCategories.map((c) => c._id);
   const showInactive = includeInactive === 'true' && can(user, 'products.update');
   const result = await paginate(
     Product,
@@ -108,7 +115,22 @@ export async function listProducts(
       ...(collection && { collectionName: new RegExp(`^${escapeRegex(collection)}$`, 'i') }),
       ...(isBestseller === 'true' && { isBestseller: true }),
       ...(isNewArrival === 'true' && { isNewArrival: true }),
-      ...(search && { $or: [{ name: search }, { sku: search }, { barcode: q }, { huid: search }, { tags: search }] }),
+      ...(search && {
+        $or: [
+          { name: search },
+          { sku: search },
+          { barcode: q },
+          { huid: search },
+          { tags: search },
+          { metalType: search },
+          { metalLabel: search },
+          { purity: search },
+          { collectionName: search },
+          { occasion: search },
+          { productType: search },
+          ...(matchingCatIds.length > 0 ? [{ category: { $in: matchingCatIds } }] : []),
+        ],
+      }),
     },
     page,
     { populate, sort: sortMap[sort] ?? sortMap.newest, lean: true },
@@ -135,6 +157,200 @@ export async function createProduct(data, actor) {
   invalidateCache('categories:');
   await recordAudit({ actor, action: 'product.create', entity: 'product', entityId: product._id, after: product.toJSON() });
   return (await present([await product.populate(populate)], actor))[0];
+}
+
+export async function bulkLookupProducts(codes, user) {
+  const rawCodes = Array.from(new Set(codes.map((c) => String(c ?? '').trim()).filter(Boolean)));
+  const upperCodes = Array.from(new Set(rawCodes.map((c) => c.toUpperCase())));
+  if (!rawCodes.length) return { items: [], foundCount: 0 };
+
+  const found = await Product.find({
+    deletedAt: null,
+    ...(!can(user, 'products.update') && { isActive: true }),
+    $or: [{ sku: { $in: upperCodes } }, { barcode: { $in: rawCodes } }, { huid: { $in: upperCodes } }],
+  })
+    .populate(populate)
+    .lean();
+
+  if (!found.length) return { items: [], foundCount: 0 };
+
+  const stockRows = await Stock.aggregate([
+    { $match: { product: { $in: found.map((p) => p._id) } } },
+    { $group: { _id: '$product', total: { $sum: '$quantity' } } },
+  ]);
+  const stockByProduct = new Map(stockRows.map((row) => [String(row._id), Number(row.total ?? 0)]));
+  const presented = await present(found, user);
+  const items = presented.map((item) => ({
+    ...item,
+    stockQty: stockByProduct.get(String(item._id)) ?? 0,
+  }));
+
+  return { items, foundCount: items.length };
+}
+
+export async function bulkCreateProducts({ items, onDuplicateSku = 'skip', warehouseId }, actor) {
+  const results = [];
+  const savedPairs = [];
+  let createdCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+
+  const canStockIn = Boolean(warehouseId) && can(actor, 'inventory.stock-in');
+  const canUpdate = can(actor, 'products.update');
+
+  for (let index = 0; index < items.length; index += 1) {
+    const rawItem = items[index];
+    const { stockQty, ...productFields } = rawItem;
+    const sku = String(productFields.sku ?? '').trim().toUpperCase();
+    const barcode = String(productFields.barcode ?? sku).trim();
+    const name = String(productFields.name ?? '').trim();
+
+    try {
+      const existing = await Product.findOne({
+        deletedAt: null,
+        $or: [{ sku }, { barcode }],
+      });
+
+      if (existing) {
+        if (onDuplicateSku === 'skip') {
+          skippedCount += 1;
+          results.push({
+            index,
+            sku,
+            name,
+            status: 'skipped',
+            id: String(existing._id),
+            message: `SKU "${sku}" already exists — skipped.`,
+          });
+          continue;
+        }
+        if (onDuplicateSku === 'error') {
+          failedCount += 1;
+          results.push({
+            index,
+            sku,
+            name,
+            status: 'failed',
+            message: `SKU "${sku}" already exists.`,
+          });
+          continue;
+        }
+        if (!canUpdate) {
+          failedCount += 1;
+          results.push({
+            index,
+            sku,
+            name,
+            status: 'failed',
+            message: 'You do not have permission to update existing products.',
+          });
+          continue;
+        }
+
+        const changes = await normalise({ ...productFields, sku, barcode }, existing);
+        const before = Object.fromEntries(Object.keys(changes).map((key) => [key, existing.get(key)]));
+        existing.set(changes);
+        await existing.save();
+        await recordAudit({
+          actor,
+          action: 'product.update',
+          entity: 'product',
+          entityId: existing._id,
+          before,
+          after: { ...changes, source: 'bulk-csv' },
+        });
+        updatedCount += 1;
+        savedPairs.push({ resultIndex: results.length, doc: existing, stockQty: Number(stockQty ?? 0) });
+        results.push({
+          index,
+          sku,
+          name,
+          status: 'updated',
+          id: String(existing._id),
+          message: 'Updated existing product',
+        });
+        continue;
+      }
+
+      const qtyNum = Number(stockQty ?? 0);
+      const trackingType = productFields.trackingType ?? (qtyNum === 1 ? 'piece' : 'quantity');
+      const normalised = await normalise({ ...productFields, trackingType, sku, barcode });
+      const created = await Product.create({ ...normalised, barcode });
+      await recordAudit({
+        actor,
+        action: 'product.create',
+        entity: 'product',
+        entityId: created._id,
+        after: { ...created.toJSON(), source: 'bulk-csv' },
+      });
+
+      let stockWarning;
+      if (canStockIn && qtyNum > 0) {
+        try {
+          await stockIn(
+            {
+              product: String(created._id),
+              warehouse: warehouseId,
+              quantity: qtyNum,
+              reason: 'Initial vault stock from Bulk CSV import',
+            },
+            actor,
+          );
+        } catch (stockErr) {
+          stockWarning = stockErr instanceof Error ? stockErr.message : 'Stock sync failed';
+        }
+      }
+
+      createdCount += 1;
+      savedPairs.push({ resultIndex: results.length, doc: created, stockQty: qtyNum });
+      results.push({
+        index,
+        sku,
+        name,
+        status: 'created',
+        id: String(created._id),
+        message: stockWarning ? `Product created (stock warning: ${stockWarning})` : 'Product created',
+      });
+    } catch (err) {
+      failedCount += 1;
+      results.push({
+        index,
+        sku,
+        name,
+        status: 'failed',
+        message: err instanceof Error ? err.message : 'Failed to import row',
+      });
+    }
+  }
+
+  if (createdCount > 0 || updatedCount > 0) {
+    invalidateCache('analytics:');
+    invalidateCache('categories:');
+  }
+
+  if (savedPairs.length > 0) {
+    const populatedDocs = await Product.find({ _id: { $in: savedPairs.map((pair) => pair.doc._id) } })
+      .populate(populate)
+      .lean();
+    const presentedList = await present(populatedDocs, actor);
+    const byId = new Map(presentedList.map((item) => [String(item._id), item]));
+    for (const pair of savedPairs) {
+      const presented = byId.get(String(pair.doc._id));
+      if (presented) {
+        results[pair.resultIndex].product = { ...presented, stockQty: pair.stockQty };
+      }
+    }
+  }
+
+  return {
+    total: items.length,
+    createdCount,
+    updatedCount,
+    skippedCount,
+    failedCount,
+    results,
+  };
 }
 
 export async function updateProduct(id, data, actor) {

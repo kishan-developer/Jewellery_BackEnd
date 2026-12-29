@@ -36,18 +36,38 @@ export async function reorderBanners(ids, actor) {
 }
 
 export async function syncBanners({ slot = 'hero', slides = [] }, actor) {
-  const docs = slides.map((slide, index) => ({
-    slot: slide.slot ?? slot,
-    eyebrow: slide.eyebrow ?? '',
-    title: slide.title || `Banner ${index + 1}`,
-    text: slide.text ?? '',
-    cta: slide.cta || 'Shop now',
-    href: slide.href || '/products',
-    ...(slide.image ? { image: slide.image } : {}),
-    background: slide.background || 'from-[#f3e7d3] via-[#ead9bb] to-[#d9c19a]',
-    sortOrder: index,
-    isActive: typeof slide.active === 'boolean' ? slide.active : (slide.isActive ?? true),
-  }));
+  const docs = slides.map((slide, index) => {
+    const cleanCtas = Array.isArray(slide.ctas)
+      ? slide.ctas
+          .filter((item) => item && typeof item.label === 'string' && item.label.trim())
+          .slice(0, 3)
+          .map((item) => ({
+            label: item.label.trim(),
+            href: (item.href || '/products').trim() || '/products',
+          }))
+      : [];
+    const primaryCta = cleanCtas[0];
+    return {
+      slot: slide.slot ?? slot,
+      eyebrow: slide.eyebrow ?? '',
+      title: slide.title ?? '',
+      text: slide.text ?? '',
+      cta: primaryCta?.label ?? slide.cta ?? 'Shop now',
+      href: primaryCta?.href ?? slide.href ?? '/products',
+      ctas: cleanCtas,
+      showTextOverlay: Boolean(slide.showTextOverlay),
+      textAlign: ['left', 'center', 'right'].includes(slide.textAlign) ? slide.textAlign : 'center',
+      fontStyle: ['sans', 'serif', 'display'].includes(slide.fontStyle) ? slide.fontStyle : 'sans',
+      textColor: /^#[0-9a-fA-F]{3,8}$/.test(slide.textColor ?? '') ? slide.textColor : '#FFFFFF',
+      buttonBgColor: /^#[0-9a-fA-F]{3,8}$/.test(slide.buttonBgColor ?? '') ? slide.buttonBgColor : '#D4AF37',
+      buttonTextColor: /^#[0-9a-fA-F]{3,8}$/.test(slide.buttonTextColor ?? '') ? slide.buttonTextColor : '#0A0A0A',
+      ...(slide.image ? { image: slide.image } : {}),
+      ...(slide.mobileImage ? { mobileImage: slide.mobileImage } : {}),
+      background: slide.background || 'from-[#f3e7d3] via-[#ead9bb] to-[#d9c19a]',
+      sortOrder: index,
+      isActive: typeof slide.active === 'boolean' ? slide.active : (slide.isActive ?? true),
+    };
+  });
 
   await Banner.deleteMany({ slot });
   const created = docs.length ? await Banner.insertMany(docs) : [];

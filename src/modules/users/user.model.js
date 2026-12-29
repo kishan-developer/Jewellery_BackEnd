@@ -9,6 +9,7 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true, select: false },
     role: { type: Schema.Types.ObjectId, ref: 'Role', required: true },
     branch: { type: Schema.Types.ObjectId, ref: 'Branch' },
+    sidebarPages: { type: [String], default: null },
     isActive: { type: Boolean, default: true },
     deletedAt: { type: Date, default: null },
   },

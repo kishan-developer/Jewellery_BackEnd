@@ -11,6 +11,8 @@ import { StockMovement } from '../inventory/stockMovement.model.js';
 import { Warehouse } from '../inventory/warehouse.model.js';
 import { currentCaratRates, currentRates } from '../metalRates/metalRate.service.js';
 import { createNotification } from '../notifications/notification.service.js';
+import { Offer } from '../offers/offer.model.js';
+import { validateAndCalculateOffer } from '../offers/offer.service.js';
 import { Product } from '../products/product.model.js';
 import { getSettings } from '../settings/setting.service.js';
 import { Order } from './order.model.js';
@@ -170,6 +172,26 @@ export async function createOrder(data, actor) {
       });
     }
 
+    let discountTotal = 0;
+    let appliedOfferId = null;
+    let appliedCouponCode = null;
+    const rawCoupon = typeof data.couponCode === 'string' ? data.couponCode.trim().toUpperCase() : '';
+    if (rawCoupon) {
+      const validated = await validateAndCalculateOffer({
+        code: rawCoupon,
+        items: lines.map((line) => ({
+          productId: String(line.product),
+          unitPrice: line.unitTotal,
+          quantity: line.quantity,
+        })),
+      });
+      discountTotal = Math.min(validated.discountAmount, grandTotal);
+      appliedOfferId = validated.offer._id;
+      appliedCouponCode = validated.code;
+      grandTotal = Math.max(0, round2(grandTotal - discountTotal));
+      await Offer.updateOne({ _id: appliedOfferId }, { $inc: { usedCount: 1 } }, { session });
+    }
+
     const isRazorpayPending = data.paymentMethod === 'Razorpay' && !data.paymentStatus;
     const [created] = await Order.create(
       [
@@ -190,6 +212,9 @@ export async function createOrder(data, actor) {
           lines,
           subtotal,
           gstTotal,
+          discountTotal,
+          couponCode: appliedCouponCode,
+          offerId: appliedOfferId,
           grandTotal,
           note: data.note,
           createdBy: actor._id,

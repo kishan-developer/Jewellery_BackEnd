@@ -13,6 +13,7 @@ export const createOrder = z.object({
   shippingAddress: z.string().trim().max(400).optional(),
   branch: objectId.optional(),
   warehouse: objectId.optional(),
+  couponCode: z.string().trim().toUpperCase().max(32).optional(),
   note: z.string().trim().max(300).optional(),
   items: z
     .array(
