@@ -9,6 +9,7 @@ import {
   bulkCreateProducts,
   bulkLookupSkus,
   createProduct,
+  deleteProductQuery,
   listProducts,
   lookupParams,
   slugParams,
@@ -42,4 +43,10 @@ export const productRoutes = Router()
     validate({ params: idParams, body: updateProduct }),
     controller.update,
   )
-  .delete('/:id', authenticate, requirePermission('products.delete'), validate({ params: idParams }), controller.remove);
+  .delete(
+    '/:id',
+    authenticate,
+    requirePermission('products.delete'),
+    validate({ params: idParams, query: deleteProductQuery }),
+    controller.remove,
+  );

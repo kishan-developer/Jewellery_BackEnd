@@ -47,6 +47,7 @@ export const update = async (req, res) => {
 };
 
 export const remove = async (req, res) => {
-  await products.deleteProduct(req.valid.params.id, req.user);
+  const force = req.valid.query?.force === 'true' || req.valid.query?.force === '1';
+  await products.deleteProduct(req.valid.params.id, req.user, { force });
   return sendNoContent(res, 'Product deleted successfully.');
 };

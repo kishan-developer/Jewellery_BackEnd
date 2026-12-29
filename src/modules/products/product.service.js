@@ -492,9 +492,23 @@ export async function updateProduct(id, data, actor) {
   return (await present([await product.populate(populate)], actor))[0];
 }
 
-export async function deleteProduct(id, actor) {
-  if (await Stock.exists({ product: id, quantity: { $gt: 0 } })) {
+export async function deleteProduct(id, actor, { force = false } = {}) {
+  const stockedRows = await Stock.find({ product: id, quantity: { $gt: 0 } }).lean();
+  if (stockedRows.length > 0 && !force) {
     throw new ApiError(409, 'Product is still in stock; move the stock out first');
+  }
+  if (stockedRows.length > 0 && force) {
+    for (const row of stockedRows) {
+      await adjustStock(
+        {
+          product: String(id),
+          warehouse: String(row.warehouse),
+          quantity: 0,
+          reason: 'Cleared remaining stock on product delete',
+        },
+        actor,
+      );
+    }
   }
   const product = await Product.findOneAndUpdate({ _id: id, deletedAt: null }, { deletedAt: new Date(), isActive: false });
   if (!product) throw notFound('Product');

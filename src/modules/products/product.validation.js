@@ -241,3 +241,6 @@ export const listProducts = pageQuery.extend({
 
 export const lookupParams = z.object({ code });
 export const slugParams = z.object({ slug: z.string().trim().min(1).max(140) });
+export const deleteProductQuery = z.object({
+  force: z.enum(['true', 'false', '1', '0']).optional(),
+});

@@ -202,11 +202,16 @@ test('staff only see and change stock in their own branch', async () => {
   assert.equal((await shopper.get('/inventory/stock')).status, 403);
 });
 
-test('a product with stock cannot be deleted', async () => {
+test('a product with stock cannot be deleted unless force=true clears remaining stock', async () => {
   const piece = await createProduct();
   await admin.post('/inventory/stock-in', { product: piece._id, warehouse: showroom._id, quantity: 1 });
   assert.equal((await admin.delete(`/products/${piece._id}`)).status, 409);
   await admin.post('/inventory/stock-out', { product: piece._id, warehouse: showroom._id, quantity: 1 });
   assert.equal((await admin.delete(`/products/${piece._id}`)).status, 204);
   assert.equal((await admin.get(`/products/${piece._id}`)).status, 404);
+
+  const stockedPiece = await createProduct();
+  await admin.post('/inventory/stock-in', { product: stockedPiece._id, warehouse: showroom._id, quantity: 1 });
+  assert.equal((await admin.delete(`/products/${stockedPiece._id}?force=true`)).status, 204);
+  assert.equal((await admin.get(`/products/${stockedPiece._id}`)).status, 404);
 });
