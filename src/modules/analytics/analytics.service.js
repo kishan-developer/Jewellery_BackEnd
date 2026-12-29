@@ -7,6 +7,7 @@ import { currentCaratRates } from '../metalRates/metalRate.service.js';
 import { Notification } from '../notifications/notification.model.js';
 import { Order } from '../orders/order.model.js';
 import { Product } from '../products/product.model.js';
+import { Role } from '../roles/role.model.js';
 import { getSettings } from '../settings/setting.service.js';
 import { User } from '../users/user.model.js';
 
@@ -19,13 +20,21 @@ export async function getOverviewAnalytics(user) {
   return remember(cacheKey, 30_000, async () => {
     const settings = await getSettings();
     const lowStockThreshold = settings.lowStockThreshold ?? 3;
+    const roles = await Role.find({ name: { $in: ['admin', 'manager', 'customer'] } })
+      .select('_id name')
+      .lean();
+    const staffRoleIds = roles.filter((r) => r.name === 'admin' || r.name === 'manager').map((r) => r._id);
+    const customerRoleIds = roles.filter((r) => r.name === 'customer').map((r) => r._id);
 
     const [
       orderAgg,
+      allOrderStatusAgg,
       recentOrders,
       totalProducts,
       activeBranches,
       activeUsers,
+      activeStaff,
+      activeCustomers,
       lowStockCount,
       unreadNotifications,
       caratRates,
@@ -69,6 +78,47 @@ export async function getOverviewAnalytics(user) {
               { $sort: { revenue: -1 } },
               { $limit: 5 },
             ],
+            byCategory: [
+              { $unwind: '$lines' },
+              {
+                $lookup: {
+                  from: 'products',
+                  localField: 'lines.product',
+                  foreignField: '_id',
+                  as: 'productDoc',
+                },
+              },
+              { $unwind: { path: '$productDoc', preserveNullAndEmptyArrays: true } },
+              {
+                $lookup: {
+                  from: 'categories',
+                  localField: 'productDoc.category',
+                  foreignField: '_id',
+                  as: 'categoryDoc',
+                },
+              },
+              { $unwind: { path: '$categoryDoc', preserveNullAndEmptyArrays: true } },
+              {
+                $group: {
+                  _id: { $ifNull: ['$categoryDoc.name', 'Jewellery'] },
+                  revenue: { $sum: '$lines.lineTotal' },
+                  units: { $sum: '$lines.quantity' },
+                },
+              },
+              { $sort: { revenue: -1 } },
+              { $limit: 8 },
+            ],
+            byCity: [
+              {
+                $group: {
+                  _id: { $ifNull: ['$customerCity', 'Other'] },
+                  revenue: { $sum: '$grandTotal' },
+                  orders: { $sum: 1 },
+                },
+              },
+              { $sort: { revenue: -1 } },
+              { $limit: 8 },
+            ],
             byChannel: [
               {
                 $group: {
@@ -78,17 +128,37 @@ export async function getOverviewAnalytics(user) {
                 },
               },
             ],
+            byPaymentMethod: [
+              {
+                $group: {
+                  _id: { $ifNull: ['$paymentMethod', 'Razorpay'] },
+                  orders: { $sum: 1 },
+                  revenue: { $sum: '$grandTotal' },
+                },
+              },
+              { $sort: { revenue: -1 } },
+            ],
           },
         },
       ]),
+      Order.aggregate([
+        { $match: scope },
+        { $group: { _id: '$status', count: { $sum: 1 }, revenue: { $sum: '$grandTotal' } } },
+      ]),
       Order.find(scope)
         .sort({ createdAt: -1 })
-        .limit(6)
+        .limit(8)
         .select('invoiceNumber customerName customerCity grandTotal status channel paymentMethod createdAt')
         .lean(),
       Product.countDocuments({ deletedAt: null, isActive: true }),
       Branch.countDocuments({ isActive: true }),
       User.countDocuments({ deletedAt: null, isActive: true }),
+      staffRoleIds.length
+        ? User.countDocuments({ deletedAt: null, isActive: true, role: { $in: staffRoleIds } })
+        : 0,
+      customerRoleIds.length
+        ? User.countDocuments({ deletedAt: null, isActive: true, role: { $in: customerRoleIds } })
+        : 0,
       Stock.countDocuments({ ...scope, quantity: { $lte: lowStockThreshold } }),
       Notification.countDocuments({ unread: true }),
       currentCaratRates(),
@@ -96,24 +166,48 @@ export async function getOverviewAnalytics(user) {
 
     const facet = orderAgg[0] ?? {};
     const summary = facet.totals?.[0] ?? { revenue: 0, gstCollected: 0, orders: 0 };
+    const allOrdersCount = allOrderStatusAgg.reduce((sum, s) => sum + Number(s.count ?? 0), 0);
 
     return {
       totals: {
         revenue: round2(summary.revenue),
         gstCollected: round2(summary.gstCollected),
         orders: summary.orders,
+        allOrdersCount,
         averageOrder: summary.orders ? round2(summary.revenue / summary.orders) : 0,
       },
       operations: {
         totalProducts,
         activeBranches,
         activeUsers,
+        activeStaff,
+        activeCustomers,
         lowStockCount,
         unreadNotifications,
       },
       goldRates: caratRates,
       monthly: (facet.monthly ?? []).map((m) => ({ month: m._id, revenue: round2(m.revenue), orders: m.orders })),
       topProducts: facet.topProducts ?? [],
+      byCategory: (facet.byCategory ?? []).map((c) => ({
+        label: String(c._id || 'Jewellery'),
+        value: round2(c.revenue),
+        units: Number(c.units ?? 0),
+      })),
+      byCity: (facet.byCity ?? []).map((c) => ({
+        label: String(c._id || 'Other'),
+        value: round2(c.revenue),
+        orders: Number(c.orders ?? 0),
+      })),
+      byStatus: allOrderStatusAgg.map((s) => ({
+        label: String(s._id || 'Processing'),
+        value: Number(s.count ?? 0),
+        revenue: round2(s.revenue),
+      })),
+      byPaymentMethod: (facet.byPaymentMethod ?? []).map((p) => ({
+        label: String(p._id || 'Other'),
+        value: round2(p.revenue),
+        orders: Number(p.orders ?? 0),
+      })),
       byChannel: facet.byChannel ?? [],
       recentOrders,
     };
