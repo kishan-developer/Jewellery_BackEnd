@@ -5,12 +5,13 @@ import { requirePermission } from '../../middlewares/permissionMiddleware.js';
 import { validate } from '../../middlewares/validationMiddleware.js';
 import { idParams } from '../../utils/schema.js';
 import * as controller from './banner.controller.js';
-import { createBanner, listBannersQuery, reorderBanners, updateBanner } from './banner.validation.js';
+import { createBanner, listBannersQuery, reorderBanners, syncBanners, updateBanner } from './banner.validation.js';
 
 export const bannerRoutes = Router()
   .get('/', publicCache(30, 60), validate({ query: listBannersQuery }), controller.listPublic)
   .get('/all', authenticate, requirePermission('banners.manage'), validate({ query: listBannersQuery }), controller.listAll)
   .post('/', authenticate, requirePermission('banners.manage'), validate({ body: createBanner }), controller.create)
+  .put('/', authenticate, requirePermission('banners.manage'), validate({ body: syncBanners }), controller.sync)
   .put('/reorder', authenticate, requirePermission('banners.manage'), validate({ body: reorderBanners }), controller.reorder)
   .patch(
     '/:id',

@@ -36,6 +36,9 @@ const storeSettingSchema = new Schema(
     razorpayKeyId: { type: String, trim: true, default: '' },
     razorpayKeySecret: { type: String, trim: true, default: '' },
     homePage: { type: Schema.Types.Mixed, default: null },
+    navigationMenu: { type: Schema.Types.Mixed, default: null },
+    value: { type: Schema.Types.Mixed, default: null },
+    updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   schemaOptions,
 );

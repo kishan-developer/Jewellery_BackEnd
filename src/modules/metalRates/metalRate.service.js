@@ -27,11 +27,12 @@ export async function currentRates() {
 export async function currentCaratRates() {
   return remember('metal-rates:carats', CACHE_TTL_MS, async () => {
     const now = new Date();
-    const [baseGold, otherSetting, ...caratDocs] = await Promise.all([
+    const [baseGold, otherSetting, historySetting, ...caratDocs] = await Promise.all([
       MetalRate.findOne({ metal: 'gold', carat: null, effectiveFrom: { $lte: now } })
         .sort({ effectiveFrom: -1, createdAt: -1 })
         .lean(),
       StoreSetting.findOne({ key: 'other_metal_rates' }).lean(),
+      StoreSetting.findOne({ key: 'carat_rate_history' }).lean(),
       ...ADMIN_GOLD_CARATS.map((carat) =>
         MetalRate.findOne({ metal: 'gold', carat, effectiveFrom: { $lte: now } })
           .sort({ effectiveFrom: -1, createdAt: -1 })
@@ -57,13 +58,17 @@ export async function currentCaratRates() {
       null;
 
     const otherMetals = Array.isArray(otherSetting?.value) ? otherSetting.value : [];
+    const history = Array.isArray(historySetting?.value) ? historySetting.value : [];
 
     return {
+      city: 'Lucknow',
       gold24kPer10g: Math.round(rate24PerGram * 10),
       gold18kPer10g: Math.round(rate18PerGram * 10),
       gold14kPer10g: Math.round(rate14PerGram * 10),
       perGram: { 24: rate24PerGram, 18: rate18PerGram, 14: rate14PerGram },
       otherMetals,
+      history,
+      updatedAt: latestTimestamp,
       effectiveFrom: latestTimestamp,
     };
   });
@@ -136,6 +141,37 @@ export async function setCaratRates({ gold24kPer10g, gold18kPer10g, gold14kPer10
       );
     }
     await MetalRate.insertMany(docs, { session });
+
+    const formattedDate = new Intl.DateTimeFormat('en-IN', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata',
+    }).format(timestamp);
+
+    const historyEntry = {
+      date: formattedDate,
+      gold24kPer10g: Math.round(gold24kPer10g),
+      gold18kPer10g: Math.round(gold18kPer10g),
+      gold14kPer10g: Math.round(gold14kPer10g),
+      otherMetals: normalizedOthers ?? before.otherMetals ?? [],
+      updatedBy: actor?.name || actor?.email || 'Admin',
+      updatedAt: timestamp.toISOString(),
+    };
+
+    const existingHistoryDoc = await StoreSetting.findOne({ key: 'carat_rate_history' }).session(session).lean();
+    const nextHistory = [historyEntry, ...(Array.isArray(existingHistoryDoc?.value) ? existingHistoryDoc.value : [])].slice(
+      0,
+      30,
+    );
+    await StoreSetting.findOneAndUpdate(
+      { key: 'carat_rate_history' },
+      { $set: { key: 'carat_rate_history', value: nextHistory, updatedBy: actor?._id ?? null } },
+      { upsert: true, session },
+    );
   });
 
   invalidateCache('metal-rates:');

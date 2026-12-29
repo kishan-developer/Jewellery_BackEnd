@@ -1,5 +1,32 @@
 import { z } from 'zod';
 
+const navSubLinkSchema = z.object({
+  id: z.string().trim().max(80).optional(),
+  label: z.string().trim().min(1).max(80),
+  href: z.string().trim().min(1).max(300),
+});
+
+const navFeaturedCardSchema = z.object({
+  id: z.string().trim().max(80).optional(),
+  title: z.string().trim().min(1).max(120),
+  href: z.string().trim().min(1).max(300),
+  image: z.string().trim().min(1).max(1000),
+});
+
+const navMenuItemSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  label: z.string().trim().min(1).max(80),
+  href: z.string().trim().min(1).max(300),
+  enabled: z.boolean().default(true),
+  styles: z.array(navSubLinkSchema).max(30).default([]),
+  curated: z.array(navSubLinkSchema).max(20).default([]),
+  featured: z.array(navFeaturedCardSchema).max(4).default([]),
+});
+
+export const updateNavigationMenu = z.object({
+  items: z.array(navMenuItemSchema).min(1).max(30),
+});
+
 export const updateSettings = z
   .object({
     brandName: z.string().trim().min(2).max(120),
@@ -22,5 +49,6 @@ export const updateSettings = z
     razorpayKeyId: z.string().trim().max(120),
     razorpayKeySecret: z.string().trim().max(160),
     homePage: z.record(z.string(), z.unknown()).nullable(),
+    navigationMenu: z.array(navMenuItemSchema).max(30).nullable(),
   })
   .partial();

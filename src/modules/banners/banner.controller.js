@@ -27,6 +27,11 @@ export const reorder = async (req, res) => {
   return sendSuccess(res, { message: 'Banner display order updated successfully.', data: { items } });
 };
 
+export const sync = async (req, res) => {
+  const items = await banners.syncBanners(req.valid.body, req.user);
+  return sendSuccess(res, { message: 'Banners synced and published successfully.', data: { items } });
+};
+
 export const remove = async (req, res) => {
   await banners.deleteBanner(req.valid.params.id, req.user);
   return sendNoContent(res, 'Banner slide deleted successfully.');
