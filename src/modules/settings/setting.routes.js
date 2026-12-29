@@ -18,4 +18,5 @@ export const settingRoutes = Router()
     requirePermission('settings.manage'),
     validate({ body: updateNavigationMenu }),
     controller.updateNavigation,
-  );
+  )
+  .post('/cache/clear', authenticate, requirePermission('settings.manage'), controller.clearCache);

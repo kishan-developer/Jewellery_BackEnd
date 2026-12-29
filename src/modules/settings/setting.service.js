@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { invalidateCache, remember } from '../../utils/cache.js';
+import { cacheSize, invalidateCache, remember } from '../../utils/cache.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { StoreSetting } from './setting.model.js';
 
@@ -51,4 +51,17 @@ export async function updateSettings(data, actor) {
   const safeAfter = { ...payload, ...(payload.razorpayKeySecret ? { razorpayKeySecret: '[REDACTED]' } : {}) };
   await recordAudit({ actor, action: 'settings.update', entity: 'storeSetting', before: safeBefore, after: safeAfter });
   return sanitizePublicSettings(updated);
+}
+
+export async function clearAllCache(actor) {
+  const clearedKeys = cacheSize();
+  invalidateCache();
+  const clearedAt = new Date().toISOString();
+  await recordAudit({
+    actor,
+    action: 'cache.clear',
+    entity: 'cache',
+    after: { clearedKeys, clearedAt },
+  });
+  return { clearedKeys, clearedAt };
 }

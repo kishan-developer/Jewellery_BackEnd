@@ -39,3 +39,7 @@ export function invalidateCache(prefix) {
     if (key.startsWith(prefix)) store.delete(key);
   }
 }
+
+export function cacheSize() {
+  return store.size;
+}

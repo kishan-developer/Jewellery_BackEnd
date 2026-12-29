@@ -45,3 +45,11 @@ export const updateNavigation = async (req, res) => {
     data: { items: Array.isArray(data?.navigationMenu) ? data.navigationMenu : items },
   });
 };
+
+export const clearCache = async (req, res) => {
+  const data = await settings.clearAllCache(req.user);
+  return sendSuccess(res, {
+    message: 'Backend application cache cleared successfully.',
+    data,
+  });
+};
