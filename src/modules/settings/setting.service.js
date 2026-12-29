@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { cacheSize, invalidateCache, remember } from '../../utils/cache.js';
 import { recordAudit } from '../audit/audit.service.js';
+import { ensureAndSyncPrimaryLocation } from '../branches/branchStoreSync.js';
 import { Role } from '../roles/role.model.js';
 import { User } from '../users/user.model.js';
 import { StoreSetting } from './setting.model.js';
@@ -119,10 +120,14 @@ export async function updateSettings(data, actor) {
     resolveAdminContact(),
   ]);
   invalidateCache('settings:');
+  const safePublic = sanitizePublicSettings(updated, adminContact);
+  if ('city' in payload || 'address' in payload || 'phone' in payload) {
+    await ensureAndSyncPrimaryLocation(safePublic).catch(() => {});
+  }
   const safeBefore = before;
   const safeAfter = { ...payload, ...(payload.razorpayKeySecret ? { razorpayKeySecret: '[REDACTED]' } : {}) };
   await recordAudit({ actor, action: 'settings.update', entity: 'storeSetting', before: safeBefore, after: safeAfter });
-  return sanitizePublicSettings(updated, adminContact);
+  return safePublic;
 }
 
 export async function clearAllCache(actor) {

@@ -4,12 +4,13 @@ import { invalidateCache } from '../../utils/cache.js';
 import { calculatePrice } from '../../utils/pricing.js';
 import { escapeRegex, paginate } from '../../utils/schema.js';
 import { recordAudit } from '../audit/audit.service.js';
-import { Branch } from '../branches/branch.model.js';
+import { ensureAndSyncPrimaryLocation } from '../branches/branchStoreSync.js';
 import { Category } from '../categories/category.model.js';
 import { Stock } from '../inventory/stock.model.js';
 import { Warehouse } from '../inventory/warehouse.model.js';
 import { adjustStock, stockIn } from '../inventory/inventory.service.js';
 import { currentCaratRates, currentRates } from '../metalRates/metalRate.service.js';
+import { getSettings } from '../settings/setting.service.js';
 import { PURITY_PERCENTAGES } from './product.constants.js';
 import { Product } from './product.model.js';
 
@@ -99,11 +100,9 @@ async function resolveWarehouseForProductStock(requestedWarehouseId, actor) {
 
   // Fallback for fresh/unseeded DB so Admin or unassigned-branch Manager stock never drops to 0
   if (can(actor, 'branches.access-all') || !actor?.branch) {
-    let branch = await Branch.findOne({ isActive: true }).sort({ createdAt: 1 });
-    if (!branch) {
-      branch = await Branch.create({ name: 'Main Branch', code: 'MAIN', address: 'Primary Showroom' });
-    }
-    return Warehouse.create({ name: 'Main Vault', code: 'MAIN-VAULT', branch: branch._id, type: 'vault' });
+    const store = await getSettings().catch(() => null);
+    const { warehouse } = await ensureAndSyncPrimaryLocation(store);
+    if (warehouse) return warehouse;
   }
 
   return null;

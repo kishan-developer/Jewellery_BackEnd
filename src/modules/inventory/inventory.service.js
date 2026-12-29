@@ -1,12 +1,14 @@
 import { Types } from 'mongoose';
-import { assertBranchAccess, branchFilter } from '../../middlewares/permissionMiddleware.js';
+import { assertBranchAccess, branchFilter, can } from '../../middlewares/permissionMiddleware.js';
 import { ApiError, notFound } from '../../utils/ApiError.js';
 import { invalidateCache } from '../../utils/cache.js';
 import { paginate } from '../../utils/schema.js';
 import { withTransaction } from '../../utils/transaction.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { Branch } from '../branches/branch.model.js';
+import { ensureAndSyncPrimaryLocation } from '../branches/branchStoreSync.js';
 import { Product } from '../products/product.model.js';
+import { getSettings } from '../settings/setting.service.js';
 import { Stock } from './stock.model.js';
 import { StockMovement } from './stockMovement.model.js';
 import { Warehouse } from './warehouse.model.js';
@@ -16,7 +18,13 @@ const populate = [
   { path: 'warehouse', select: 'name code' },
 ];
 
-export const listWarehouses = (user) => Warehouse.find(branchFilter(user)).sort({ name: 1 });
+export async function listWarehouses(user) {
+  if (can(user, 'branches.access-all') || !user?.branch) {
+    const store = await getSettings().catch(() => null);
+    await ensureAndSyncPrimaryLocation(store).catch(() => {});
+  }
+  return Warehouse.find(branchFilter(user)).sort({ name: 1 });
+}
 
 export async function createWarehouse(data, user) {
   assertBranchAccess(user, data.branch);

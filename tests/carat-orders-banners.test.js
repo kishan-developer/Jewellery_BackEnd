@@ -257,5 +257,16 @@ describe('carat-wise gold rates, auto-repricing, banners, orders & analytics', (
     assert.equal(customSettings.status, 200);
     assert.equal(customSettings.body.data.city, 'Jaipur');
     assert.equal(customSettings.body.data.address, 'Johari Bazaar, Jaipur');
+
+    const varanasiSettings = await admin.patch('/settings', {
+      city: 'Varanasi',
+      address: 'Sigra, Varanasi',
+    });
+    assert.equal(varanasiSettings.status, 200);
+    assert.equal(varanasiSettings.body.data.city, 'Varanasi');
+
+    const branchesRes = await admin.get('/branches');
+    assert.equal(branchesRes.status, 200);
+    assert.ok(branchesRes.body.items.some((b) => b.name === 'Varanasi Showroom'));
   });
 });
