@@ -4,6 +4,7 @@ import { schemaOptions } from '../../utils/schema.js';
 export const ORDER_STATUSES = ['Processing', 'Shipped', 'Delivered', 'Returned', 'Cancelled'];
 export const ORDER_CHANNELS = ['online'];
 export const PAYMENT_METHODS = ['Razorpay', 'UPI', 'Card', 'Cash', 'NetBanking'];
+export const PAYMENT_STATUSES = ['Paid', 'Pending', 'Failed', 'Refunded'];
 
 const orderLineSchema = new Schema(
   {
@@ -33,7 +34,7 @@ const orderSchema = new Schema(
     channel: { type: String, enum: ORDER_CHANNELS, default: 'online' },
     status: { type: String, enum: ORDER_STATUSES, default: 'Processing' },
     paymentMethod: { type: String, enum: PAYMENT_METHODS, default: 'UPI' },
-    paymentStatus: { type: String, enum: ['Paid', 'Pending', 'Refunded'], default: 'Paid' },
+    paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: 'Paid' },
     paymentGateway: {
       provider: { type: String, trim: true },
       razorpayOrderId: { type: String, trim: true },

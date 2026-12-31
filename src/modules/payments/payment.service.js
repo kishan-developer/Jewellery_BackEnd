@@ -194,6 +194,11 @@ export async function verifyRazorpayPayment(
   });
 
   if (!isValid) {
+    if (order.paymentStatus !== 'Paid') {
+      order.paymentStatus = 'Failed';
+      await order.save();
+      invalidateCache('analytics:');
+    }
     throw new ApiError(400, 'Invalid Razorpay payment signature.');
   }
 
@@ -235,4 +240,41 @@ export async function verifyRazorpayPayment(
     verified: true,
     order,
   };
+}
+
+export async function failRazorpayPayment({ orderId, reason }, actor) {
+  const order = await findAuthorizedOrder(orderId, actor);
+  if (order.paymentStatus === 'Paid') {
+    return { updated: false, order };
+  }
+
+  order.paymentStatus = 'Failed';
+  if (reason?.trim()) {
+    order.note = order.note
+      ? `${order.note} · Payment failed: ${reason.trim()}`.slice(0, 300)
+      : `Payment failed: ${reason.trim()}`.slice(0, 300);
+  }
+  await order.save();
+  invalidateCache('analytics:');
+
+  await createNotification({
+    title: `Payment failed · ${order.invoiceNumber}`,
+    detail: `₹${Number(order.grandTotal).toLocaleString('en-IN')} · ${reason?.trim() || 'Razorpay payment unsuccessful'}`,
+    category: 'Payment',
+    branch: order.branch ?? null,
+  }).catch(() => {});
+
+  await recordAudit({
+    actor,
+    action: 'payment.razorpay.fail',
+    entity: 'order',
+    entityId: order._id,
+    after: {
+      invoiceNumber: order.invoiceNumber,
+      paymentStatus: order.paymentStatus,
+      reason: reason?.trim() || '',
+    },
+  }).catch(() => {});
+
+  return { updated: true, order };
 }

@@ -138,7 +138,14 @@ export async function listTransactions(actor, query = {}) {
         channel: `${o.paymentMethod || method} · ${String(o.channel || 'online').toUpperCase()}`,
         type: 'Sale',
         amount: orderAmount,
-        status: o.paymentStatus === 'Paid' ? 'Settled' : o.paymentStatus === 'Refunded' ? 'Refunded' : 'Pending Balance',
+        status:
+          o.paymentStatus === 'Paid'
+            ? 'Settled'
+            : o.paymentStatus === 'Failed'
+              ? 'Failed'
+              : o.paymentStatus === 'Refunded'
+                ? 'Refunded'
+                : 'Pending Balance',
         referenceId: ref,
         notes: o.note || '',
         isManual: false,
@@ -375,8 +382,8 @@ export async function getProfitAndLoss(actor) {
   const scope = branchFilter(actor);
   const [orderAgg, purchaseAgg, expenseAgg] = await Promise.all([
     Order.aggregate([
-      { $match: { ...scope, status: { $nin: ['Cancelled', 'Returned'] } } },
-      { $group: { _id: null, grossRevenue: { $sum: '$total' }, subtotal: { $sum: '$subtotal' }, outputGst: { $sum: '$tax' }, orders: { $sum: 1 } } },
+      { $match: { ...scope, status: { $nin: ['Cancelled', 'Returned'] }, paymentStatus: 'Paid' } },
+      { $group: { _id: null, grossRevenue: { $sum: '$grandTotal' }, subtotal: { $sum: '$subtotal' }, outputGst: { $sum: '$gstTotal' }, orders: { $sum: 1 } } },
     ]),
     PurchaseOrder.aggregate([
       { $match: { status: { $in: ['Approved', 'In Transit', 'Received'] } } },
@@ -410,7 +417,7 @@ export async function getProfitAndLoss(actor) {
 export async function getOutstandingPayments(actor) {
   const scope = branchFilter(actor);
   const [unpaidOrders, suppliers, pendingExpenses] = await Promise.all([
-    Order.find({ ...scope, paymentStatus: 'Pending', status: { $nin: ['Cancelled', 'Returned'] } })
+    Order.find({ ...scope, paymentStatus: { $in: ['Pending', 'Failed'] }, status: { $nin: ['Cancelled', 'Returned'] } })
       .sort({ createdAt: -1 })
       .limit(50)
       .lean(),
@@ -418,7 +425,7 @@ export async function getOutstandingPayments(actor) {
     Expense.find({ ...scope, status: 'Pending' }).sort({ createdAt: -1 }).lean(),
   ]);
 
-  const totalReceivables = unpaidOrders.reduce((s, o) => s + (o.total || 0), 0);
+  const totalReceivables = unpaidOrders.reduce((s, o) => s + Number(o.grandTotal ?? o.total ?? 0), 0);
   const totalSupplierPayables = suppliers.reduce((s, sup) => s + (sup.balance || 0), 0);
   const totalPendingExpenses = pendingExpenses.reduce((s, e) => s + (e.amount || 0), 0);
 
@@ -426,7 +433,7 @@ export async function getOutstandingPayments(actor) {
     receivables: unpaidOrders.map((o) => ({
       id: o.invoiceNumber || o.orderNumber,
       party: o.customerName,
-      amount: o.total,
+      amount: Number(o.grandTotal ?? o.total ?? 0),
       status: o.paymentStatus,
       date: o.createdAt,
     })),
@@ -445,8 +452,8 @@ export async function getGstReport(actor) {
   const scope = branchFilter(actor);
   const [orderAgg, purchaseAgg] = await Promise.all([
     Order.aggregate([
-      { $match: { ...scope, status: { $nin: ['Cancelled', 'Returned'] } } },
-      { $group: { _id: null, taxableTurnover: { $sum: '$subtotal' }, outputGst: { $sum: '$tax' } } },
+      { $match: { ...scope, status: { $nin: ['Cancelled', 'Returned'] }, paymentStatus: 'Paid' } },
+      { $group: { _id: null, taxableTurnover: { $sum: '$subtotal' }, outputGst: { $sum: '$gstTotal' } } },
     ]),
     PurchaseOrder.aggregate([
       { $match: { status: 'Received' } },

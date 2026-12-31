@@ -169,6 +169,31 @@ describe('carat-wise gold rates, auto-repricing, banners, orders & analytics', (
     assert.equal(overview.body.totals.orders, 1);
     assert.equal(overview.body.goldRates.gold24kPer10g, 100000);
 
+    // Unpaid / Failed customer orders are excluded from total revenue and listed in failedOrders
+    const unpaidCustomerOrder = await customer.post('/orders', {
+      channel: 'online',
+      paymentMethod: 'Razorpay',
+      customerName: 'Unpaid Customer',
+      items: [{ product: ring24k._id, quantity: 1 }],
+    });
+    assert.equal(unpaidCustomerOrder.status, 201);
+    assert.equal(unpaidCustomerOrder.body.paymentStatus, 'Pending');
+
+    const failedPayment = await customer.post('/payments/razorpay/fail', {
+      orderId: unpaidCustomerOrder.body._id,
+      reason: 'Card declined by bank',
+    });
+    assert.equal(failedPayment.status, 200);
+    assert.equal(failedPayment.body.data.order.paymentStatus, 'Failed');
+
+    const overviewAfterFailure = await admin.get('/analytics/overview');
+    assert.equal(overviewAfterFailure.status, 200);
+    assert.equal(overviewAfterFailure.body.totals.revenue, 113300);
+    assert.equal(overviewAfterFailure.body.totals.failedOrdersCount, 1);
+    assert.ok(
+      overviewAfterFailure.body.failedOrders.some((o) => o._id === unpaidCustomerOrder.body._id && o.paymentStatus === 'Failed'),
+    );
+
     // Notifications automatically captured the new order
     const notifications = await admin.get('/notifications');
     assert.equal(notifications.status, 200);

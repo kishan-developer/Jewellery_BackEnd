@@ -11,7 +11,8 @@ import { Role } from '../roles/role.model.js';
 import { getSettings } from '../settings/setting.service.js';
 import { User } from '../users/user.model.js';
 
-const paidMatch = { status: { $nin: ['Cancelled', 'Returned'] } };
+// Only active, non-cancelled, non-returned orders with successful Paid payment count toward revenue
+const paidMatch = { status: { $nin: ['Cancelled', 'Returned'] }, paymentStatus: 'Paid' };
 
 export async function getOverviewAnalytics(user) {
   const scope = branchFilter(user);
@@ -29,7 +30,9 @@ export async function getOverviewAnalytics(user) {
     const [
       orderAgg,
       allOrderStatusAgg,
+      failedOrderAgg,
       recentOrders,
+      failedOrders,
       totalProducts,
       activeBranches,
       activeUsers,
@@ -145,10 +148,19 @@ export async function getOverviewAnalytics(user) {
         { $match: scope },
         { $group: { _id: '$status', count: { $sum: 1 }, revenue: { $sum: '$grandTotal' } } },
       ]),
+      Order.aggregate([
+        { $match: { ...scope, paymentStatus: { $in: ['Failed', 'Pending'] } } },
+        { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$grandTotal' } } },
+      ]),
       Order.find(scope)
         .sort({ createdAt: -1 })
         .limit(8)
-        .select('invoiceNumber customerName customerCity grandTotal status channel paymentMethod createdAt')
+        .select('invoiceNumber customerName customerCity grandTotal status paymentStatus channel paymentMethod createdAt')
+        .lean(),
+      Order.find({ ...scope, paymentStatus: { $in: ['Failed', 'Pending'] } })
+        .sort({ createdAt: -1 })
+        .limit(12)
+        .select('invoiceNumber customerName customerPhone customerEmail customerCity grandTotal status paymentStatus channel paymentMethod note createdAt')
         .lean(),
       Product.countDocuments({ deletedAt: null, isActive: true }),
       Branch.countDocuments({ isActive: true }),
@@ -166,6 +178,7 @@ export async function getOverviewAnalytics(user) {
 
     const facet = orderAgg[0] ?? {};
     const summary = facet.totals?.[0] ?? { revenue: 0, gstCollected: 0, orders: 0 };
+    const failedSummary = failedOrderAgg[0] ?? { count: 0, amount: 0 };
     const allOrdersCount = allOrderStatusAgg.reduce((sum, s) => sum + Number(s.count ?? 0), 0);
 
     return {
@@ -175,6 +188,8 @@ export async function getOverviewAnalytics(user) {
         orders: summary.orders,
         allOrdersCount,
         averageOrder: summary.orders ? round2(summary.revenue / summary.orders) : 0,
+        failedOrdersCount: Number(failedSummary.count ?? 0),
+        failedOrdersAmount: round2(failedSummary.amount ?? 0),
       },
       operations: {
         totalProducts,
@@ -210,6 +225,7 @@ export async function getOverviewAnalytics(user) {
       })),
       byChannel: facet.byChannel ?? [],
       recentOrders,
+      failedOrders,
     };
   });
 }

@@ -34,7 +34,7 @@ function mergeOrderItems(items) {
   return [...byProduct.entries()].map(([product, quantity]) => ({ product, quantity }));
 }
 
-export async function listOrders({ status, channel, branch, q, ...page }, user) {
+export async function listOrders({ status, paymentStatus, channel, branch, q, ...page }, user) {
   const isStaff = can(user, 'orders.read');
   const search = q && new RegExp(escapeRegex(q), 'i');
 
@@ -42,6 +42,7 @@ export async function listOrders({ status, channel, branch, q, ...page }, user) 
     ...(isStaff ? branchFilter(user) : { customer: user._id }),
     ...(isStaff && branch && { branch }),
     ...(status && { status }),
+    ...(paymentStatus && { paymentStatus }),
     ...(channel && { channel }),
     ...(search && { $or: [{ invoiceNumber: search }, { customerName: search }, { customerPhone: search }] }),
   };

@@ -20,3 +20,8 @@ export const verifyRazorpayPayment = async (req, res) => {
   const data = await payments.verifyRazorpayPayment(req.valid.body, req.user);
   return sendSuccess(res, { message: 'Payment verified and confirmed.', data });
 };
+
+export const failRazorpayPayment = async (req, res) => {
+  const data = await payments.failRazorpayPayment(req.valid.body, req.user);
+  return sendSuccess(res, { message: 'Payment failure recorded for order.', data });
+};
